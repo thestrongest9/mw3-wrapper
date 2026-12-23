@@ -312,6 +312,11 @@ void presentIfPending() {
     if (dt >= 10) { wlog("%.1f presents/s", frames / dt); frames = 0; t0 = g_lastPresent; }
 }
 
+void presentAgain() {
+    if (!g_primary || !glReady() || !glSameThread() || !g_primary->rt.fbo) return;
+    rtPresent(g_primary->rt);
+}
+
 // ---- small objects ----
 template <class I> struct Ref : I {
     LONG ref = 1;

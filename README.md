@@ -7,6 +7,8 @@ sits next to the game and:
 - fixes the game clock, which breaks the physics on modern PCs
 - limits the frame rate to 60 fps
 - maps the mouse correctly to the game's screen
+- shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
+- runs borderless, fullscreen or in a window, and makes Alt+Tab work
 
 No game files are included. You need your own copy of MechWarrior 3.
 
@@ -42,13 +44,24 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
 | `FixClock` | `1` | Uses the corrected game clock. Leave this on |
 | `VSync` | `0` | `1` = sync to the monitor |
 | `RenderScale` | `0` | 3D detail. `0` = match the monitor, `1` = original, up to `8` |
-| `Stretch` | `0` | `0` = original 4:3 picture, `1` = fill the screen |
-| `Windowed` | `0` | `1` = run in a window |
+| `DisplayMode` | `borderless` | `borderless`, `fullscreen` or `windowed`, see below |
+| `Widescreen` | `1` | `1` = missions fill a wide monitor and show more at the sides, `0` = always 4:3 |
+| `Stretch` | `0` | `1` = stretch the 4:3 menus to fill the screen |
 | `Mipmaps` | `1` | Smoother distant textures |
 | `Anisotropy` | `8` | Sharper textures at an angle. `1` = off |
 | `ConfineMouse` | `1` | Keeps the mouse inside the game |
 | `Log` | `1` | Writes `mw3wrap.log` |
 | `DebugShotSeconds` | `0` | Saves a picture every N seconds, for bug reports. `0` = off |
+
+### Display modes
+
+Press **Alt+Enter** at any time to switch to a window and back.
+
+- **`borderless`** fills the screen. It minimises when you switch to another program, or stays in view if you
+  have more than one monitor.
+- **`fullscreen`** is similar, but always minimises and lets the graphics driver take over the display. With
+  Windows HDR on, the colours can differ from the other modes and the screen can flash black when you switch.
+- **`windowed`** is a normal window you can resize. Its position is saved in `mw3wrap.ini` as `WindowRect`.
 
 ## Troubleshooting
 
@@ -58,6 +71,10 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
 - **Antivirus warning:** the DLL is not signed, so some programs may flag it. You can build it yourself from
   the source instead.
 - **No music:** the game plays its music from the CD, and some disc images do not include the audio tracks.
+- **Colours look pale with Windows HDR on:** the game has no HDR, so Windows converts its colours. Turn HDR off
+  with Win+Alt+B, or adjust the SDR brightness in the Windows HDR settings.
+- **Missions are still 4:3:** widescreen needs `Mech3.exe` version 1.2.22.0 and a wide monitor. `mw3wrap.log`
+  says whether it is on.
 - **Anything else:** open an issue, say what you were doing, and attach `mw3wrap.log`. Copy the log before you
   start the game again, because it is overwritten each time.
 
@@ -65,7 +82,7 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
 
 | Works | Not tested yet |
 | --- | --- |
-| Menus, Instant Action, mouse, keyboard | Movies, campaign, multiplayer, joysticks, alt-tabbing, windowed mode, in-game resolutions above 640x480, Pirate's Moon |
+| Menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, movies, campaign, multiplayer, joysticks, changing the resolution in the game's options, Pirate's Moon |
 
 ## Building from source
 
@@ -81,6 +98,10 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
   Windows has been running (0.125 s after about 12 days). The wrapper counts from the start of the game
   instead, with a precise timer.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
+- **Alt+Tab:** Windows applies a compatibility fix to `Mech3.exe` that swallows Alt+Tab and the Windows key. The
+  wrapper refuses that one keyboard hook.
+- **Widescreen:** the mission video modes, field of view and instrument positions are changed in memory, after
+  checking that the program is the expected version. `Mech3.exe` itself is never modified.
 
 | File | Purpose |
 | --- | --- |
@@ -88,6 +109,7 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
 | `src/ddraw.cpp` | DirectDraw and Direct3D objects the game talks to |
 | `src/gl.cpp` | OpenGL renderer |
 | `src/hooks.cpp` | Startup, settings, clock, frame cap, window, mouse, input, fonts |
+| `src/game.cpp` | Widescreen missions: video modes, field of view, instrument positions |
 | `src/ddraw.def` | Names the DLL exports |
 | `test/smoke.cpp` | Pixel test for the DLL (written, but not run successfully yet) |
 | `build.bat` | Builds `build/ddraw.dll` |

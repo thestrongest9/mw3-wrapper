@@ -2,6 +2,7 @@
 #include "common.h"
 #define DIRECTINPUT_VERSION 0x0500
 #include <dinput.h>
+#include <shobjidl.h>
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -63,8 +64,13 @@ static bool s_wide; // window is unicode
 void computeView() {
     int cw = g_win.clientW, ch = g_win.clientH;
     if (cfg.stretch) { g_win.view = { 0, 0, cw, ch }; return; }
-    int w = cw, h = cw * 3 / 4; // every mode the game offers was shown on a 4:3 monitor
-    if (h > ch) { h = ch; w = ch * 4 / 3; }
+    // Every mode the game was made with is 4:3 (1280x1024 too, on the monitors of the time). Only
+    // the wide mission modes from game.cpp have another shape.
+    double shape = double(g_win.logicalW) / g_win.logicalH;
+    if (shape < 1.4) shape = 4.0 / 3;
+    int w = cw, h = int(cw / shape + 0.5);
+    if (h > ch) { h = ch; w = int(ch * shape + 0.5); }
+    if (cw - w < 8 && ch - h < 8) { w = cw; h = ch; } // hide rounding slivers
     g_win.view = { (cw - w) / 2, (ch - h) / 2, (cw - w) / 2 + w, (ch - h) / 2 + h };
 }
 static POINT toLogical(POINT p) {
@@ -80,9 +86,11 @@ static POINT toClient(POINT p) {
     const RECT& v = g_win.view;
     return { v.left + MulDiv(p.x, v.right - v.left, g_win.logicalW), v.top + MulDiv(p.y, v.bottom - v.top, g_win.logicalH) };
 }
+static bool s_active = true; // our window is the one in use
 static void confine(bool on) {
-    if (!cfg.confineMouse) return;
-    if (!on || !g_win.hwnd) { ClipCursor(nullptr); return; }
+    // In a window the menus leave the mouse free, so the title bar and other programs stay reachable.
+    if (cfg.displayMode == DM_WINDOWED && !g_inMission) on = false;
+    if (!on || !cfg.confineMouse || !g_win.hwnd) { ClipCursor(nullptr); return; }
     RECT r = g_win.view;
     MapWindowPoints(g_win.hwnd, nullptr, (POINT*)&r, 2);
     ClipCursor(&r);
@@ -91,8 +99,94 @@ static void updateClient() {
     RECT r;
     GetClientRect(g_win.hwnd, &r);
     if (r.right <= 0 || r.bottom <= 0) return; // minimised
-    g_win.clientW = r.right; g_win.clientH = r.bottom;
+    int hidden = cfg.displayMode == DM_BORDERLESS && r.bottom > 1 ? 1 : 0; // see placeWindow
+    g_win.clientW = r.right; g_win.clientH = r.bottom - hidden; g_win.hiddenRows = hidden;
     computeView();
+}
+
+// ---- display modes ----
+static const char* kModeNames[] = { "borderless", "fullscreen", "windowed" };
+static RECT s_windowRect;       // last position in windowed mode
+static bool s_placing;
+static char s_ini[MAX_PATH];
+
+static void saveWindowRect() {
+    if (!g_win.hwnd || cfg.displayMode != DM_WINDOWED || IsIconic(g_win.hwnd) || IsZoomed(g_win.hwnd)) return;
+    GetWindowRect(g_win.hwnd, &s_windowRect);
+}
+static void placeWindow() {
+    HWND h = g_win.hwnd;
+    MONITORINFO mi = { sizeof mi };
+    GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi);
+    RECT r = mi.rcMonitor;
+    LONG style = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS; // the boxes let the taskbar minimise it
+    if (cfg.displayMode == DM_WINDOWED) {
+        style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+        if (IsRectEmpty(&s_windowRect) || !MonitorFromRect(&s_windowRect, MONITOR_DEFAULTTONULL)) {
+            // First time: two thirds of the monitor, in the monitor's own shape.
+            RECT c = { 0, 0, (r.right - r.left) * 2 / 3, (r.bottom - r.top) * 2 / 3 };
+            AdjustWindowRect(&c, style, FALSE);
+            int ww = c.right - c.left, wh = c.bottom - c.top;
+            s_windowRect.left = (mi.rcWork.left + mi.rcWork.right - ww) / 2;
+            s_windowRect.top = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
+            s_windowRect.right = s_windowRect.left + ww; s_windowRect.bottom = s_windowRect.top + wh;
+        }
+        r = s_windowRect;
+    }
+    // The graphics driver takes over the display for an OpenGL window of exactly the screen's size. With
+    // HDR on, that switches the monitor to SDR and back: a black flash and different colours. One row
+    // more, below the screen edge, keeps borderless with the desktop. Fullscreen still gets the display.
+    if (cfg.displayMode == DM_BORDERLESS) r.bottom++;
+    s_placing = true;
+    if (GetWindowLongA(h, GWL_STYLE) != style) SetWindowLongA(h, GWL_STYLE, style);
+    LONG ex = GetWindowLongA(h, GWL_EXSTYLE) & ~(WS_EX_CLIENTEDGE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME | WS_EX_TOPMOST);
+    SetWindowLongA(h, GWL_EXSTYLE, ex);
+    bool top = cfg.displayMode == DM_FULLSCREEN && s_active;
+    SetWindowPos(h, top ? HWND_TOPMOST : HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    s_placing = false;
+    updateClient();
+}
+static void toggleWindowed() { // Alt+Enter
+    static int full = cfg.displayMode == DM_WINDOWED ? DM_BORDERLESS : cfg.displayMode;
+    saveWindowRect();
+    if (cfg.displayMode == DM_WINDOWED) cfg.displayMode = full;
+    else { full = cfg.displayMode; cfg.displayMode = DM_WINDOWED; }
+    placeWindow();
+    confine(true);
+    presentAgain();
+    wlog("Alt+Enter: %s, client %dx%d", kModeNames[cfg.displayMode], g_win.clientW, g_win.clientH);
+}
+// Windows leaves the game off the taskbar, so ask for a button; without one a minimised game is hard to find.
+static void addTaskbarButton() {
+    if (!g_win.hwnd) return;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    ITaskbarList* bar = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_ITaskbarList, (void**)&bar);
+    if (SUCCEEDED(hr)) {
+        hr = bar->HrInit();
+        if (SUCCEEDED(hr)) hr = bar->AddTab(g_win.hwnd);
+        bar->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    LOG_ONCE("taskbar button: hr %08lX", hr);
+}
+static void activated(bool on) {
+    if (on == s_active) { confine(on); return; }
+    s_active = on;
+    wlog("%s", on ? "game in front" : "game in background");
+    confine(on);
+    addTaskbarButton();
+    if (cfg.displayMode == DM_WINDOWED) return;
+    if (cfg.displayMode == DM_BORDERLESS) {
+        // It would cover the desktop on a single monitor. With more, the player may want to keep it in view.
+        if (!on && GetSystemMetrics(SM_CMONITORS) < 2) ShowWindowAsync(g_win.hwnd, SW_SHOWMINNOACTIVE);
+        return;
+    }
+    if (on) SetWindowPos(g_win.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    else {
+        SetWindowPos(g_win.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        ShowWindowAsync(g_win.hwnd, SW_SHOWMINNOACTIVE);
+    }
 }
 
 static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -103,12 +197,34 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_SIZE:
-        if (w != SIZE_MINIMIZED) { updateClient(); l = MAKELPARAM(g_win.logicalW, g_win.logicalH); }
+        if (w == SIZE_MINIMIZED) return DefWindowProcA(h, m, w, l); // the game need not hear about a 0x0 window
+        updateClient();
+        if (!s_placing) { confine(s_active); presentAgain(); }
+        l = MAKELPARAM(g_win.logicalW, g_win.logicalH);
         break;
-    case WM_ACTIVATEAPP: confine(w != 0); break;
+    case WM_EXITSIZEMOVE: saveWindowRect(); confine(s_active); break;
+    case WM_PAINT: presentAgain(); break;
+    case WM_ACTIVATEAPP: activated(w != 0); break;
     case WM_SETFOCUS: confine(true); break;
+    case WM_SETCURSOR: // the game draws its own pointer
+        if (LOWORD(l) == HTCLIENT && s_active) {
+            POINT p;
+            GetCursorPos(&p); ScreenToClient(h, &p);
+            if (PtInRect(&g_win.view, p)) { SetCursor(nullptr); return TRUE; }
+        }
+        return DefWindowProcA(h, m, w, l);
+    case WM_SYSKEYDOWN:
+        if (w == VK_RETURN) { if (!(l & (1 << 30))) toggleWindowed(); return 0; } // bit 30: key repeat
+        break;
+    case WM_SYSCHAR: if (w == VK_RETURN) return 0; break; // no beep
     case WM_DESTROY:
-        confine(false);
+        saveWindowRect();
+        if (cfg.displayMode == DM_WINDOWED) {
+            char b[96];
+            sprintf_s(b, "%ld,%ld,%ld,%ld", s_windowRect.left, s_windowRect.top, s_windowRect.right, s_windowRect.bottom);
+            WritePrivateProfileStringA("mw3wrap", "WindowRect", b, s_ini);
+        }
+        ClipCursor(nullptr);
         g_win.hwnd = nullptr;
         break;
     case WM_SYSCOMMAND: // no screen saver, no menu mode from a stray Alt press
@@ -116,28 +232,6 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     }
     return s_wide ? CallWindowProcW(s_oldProc, h, m, w, l) : CallWindowProcA(s_oldProc, h, m, w, l);
-}
-
-static void placeWindow() {
-    HWND h = g_win.hwnd;
-    MONITORINFO mi = { sizeof mi };
-    GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi);
-    RECT r = mi.rcMonitor;
-    LONG style = WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-    if (cfg.windowed) {
-        style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-        int ch = (mi.rcWork.bottom - mi.rcWork.top) * 3 / 4, cw = ch * 4 / 3;
-        RECT c = { 0, 0, cw, ch };
-        AdjustWindowRect(&c, style, FALSE);
-        int ww = c.right - c.left, wh = c.bottom - c.top;
-        r.left = (mi.rcWork.left + mi.rcWork.right - ww) / 2; r.top = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
-        r.right = r.left + ww; r.bottom = r.top + wh;
-    }
-    if (GetWindowLongA(h, GWL_STYLE) != style) SetWindowLongA(h, GWL_STYLE, style);
-    LONG ex = GetWindowLongA(h, GWL_EXSTYLE) & ~(WS_EX_CLIENTEDGE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME | WS_EX_TOPMOST);
-    SetWindowLongA(h, GWL_EXSTYLE, ex);
-    SetWindowPos(h, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-    updateClient();
 }
 
 void attachWindow(HWND h) {
@@ -154,7 +248,9 @@ void attachWindow(HWND h) {
 void setLogicalMode(int w, int h) {
     g_win.logicalW = w; g_win.logicalH = h;
     if (!g_win.hwnd) return;
-    placeWindow();
+    if (cfg.displayMode == DM_WINDOWED && GetWindowLongA(g_win.hwnd, GWL_STYLE) & WS_THICKFRAME) updateClient(); // stay where the player put it
+    else placeWindow();
+    addTaskbarButton();
     wlog("mode %dx%d -> client %dx%d, image at %ld,%ld-%ld,%ld", w, h, g_win.clientW, g_win.clientH,
          g_win.view.left, g_win.view.top, g_win.view.right, g_win.view.bottom);
     confine(GetForegroundWindow() == g_win.hwnd);
@@ -196,14 +292,31 @@ static HFONT WINAPI hkCreateFontA(int h, int w, int e, int o, int wt, DWORD i, D
     return CreateFontA(h, w, e, o, wt, i, u, s, cs, op, cp, NONANTIALIASED_QUALITY, pf, face);
 }
 
+// The game pretends to be a screen saver, which disabled Alt+Tab on Windows 95 and 98.
+static BOOL WINAPI hkSystemParametersInfoA(UINT a, UINT p, PVOID v, UINT f) {
+    if (a != SPI_SETSCREENSAVERRUNNING) return SystemParametersInfoA(a, p, v, f);
+    wlog("request to %s Alt+Tab ignored", p ? "disable" : "enable");
+    if (v) *(BOOL*)v = FALSE;
+    return TRUE;
+}
+
+// Windows recognises Mech3.exe and applies its "IgnoreAltTab" compatibility fix: a keyboard hook in
+// AcGenral.dll that swallows Alt+Tab and the Windows key. Refuse that hook, and only that one.
+static HHOOK WINAPI hkCompatHook(int id, HOOKPROC p, HINSTANCE i, DWORD t) {
+    if (id != WH_KEYBOARD_LL) return SetWindowsHookExA(id, p, i, t);
+    wlog("Alt+Tab block by Windows' compatibility layer refused");
+    return (HHOOK)1;
+}
+
 // ---- DirectInput: the system DLL still works; it just has to survive focus changes ----
 typedef HRESULT(WINAPI* PFN_DICreate)(HINSTANCE, DWORD, LPDIRECTINPUTA*, LPUNKNOWN);
 typedef HRESULT(STDMETHODCALLTYPE* PFN_CreateDevice)(void*, REFGUID, void**, LPUNKNOWN);
 typedef HRESULT(STDMETHODCALLTYPE* PFN_GetState)(void*, DWORD, LPVOID);
 typedef HRESULT(STDMETHODCALLTYPE* PFN_GetData)(void*, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
 typedef HRESULT(STDMETHODCALLTYPE* PFN_Acquire)(void*);
+typedef HRESULT(STDMETHODCALLTYPE* PFN_SetCoop)(void*, HWND, DWORD);
 
-struct DevHook { void** vt; PFN_GetState state; PFN_GetData data; };
+struct DevHook { void** vt; PFN_GetState state; PFN_GetData data; PFN_SetCoop coop; };
 static DevHook s_dev[16];
 static int s_devCount;
 static PFN_CreateDevice s_createDevice;
@@ -239,6 +352,18 @@ static HRESULT STDMETHODCALLTYPE hkGetData(void* self, DWORD cb, LPDIDEVICEOBJEC
     if (n) *n = want;
     return d->data(self, cb, p, n, f);
 }
+static HRESULT STDMETHODCALLTYPE hkSetCoop(void* self, HWND h, DWORD f) {
+    DevHook* d = devOf(self);
+    DWORD want = f;
+    // The game wants the mouse to itself, which does not suit a window. Force feedback needs
+    // exclusive use, so everything else keeps what it asked for.
+    DIDEVICEINSTANCEA di = { sizeof di };
+    if (SUCCEEDED(((IDirectInputDeviceA*)self)->GetDeviceInfo(&di)) && GET_DIDEVICE_TYPE(di.dwDevType) == DIDEVTYPE_MOUSE)
+        want = (f & ~DISCL_EXCLUSIVE) | DISCL_NONEXCLUSIVE;
+    HRESULT hr = d->coop(self, h, want);
+    wlog("DirectInput cooperative level %lX -> %lX: hr %08lX", f, want, hr);
+    return hr;
+}
 static HRESULT STDMETHODCALLTYPE hkCreateDevice(void* self, REFGUID g, void** out, LPUNKNOWN u) {
     HRESULT hr = s_createDevice(self, g, out, u);
     wlog("DirectInput device %08lX: hr %08lX", g.Data1, hr);
@@ -250,9 +375,10 @@ static HRESULT STDMETHODCALLTYPE hkCreateDevice(void* self, REFGUID g, void** ou
     for (void* o : objs) {
         if (!o || devOf(o) || s_devCount == 16) continue;
         void** vt = *(void***)o;
-        s_dev[s_devCount++] = { vt, (PFN_GetState)vt[9], (PFN_GetData)vt[10] };
+        s_dev[s_devCount++] = { vt, (PFN_GetState)vt[9], (PFN_GetData)vt[10], (PFN_SetCoop)vt[13] };
         swapPtr(&vt[9], (void*)hkGetState);
         swapPtr(&vt[10], (void*)hkGetData);
+        swapPtr(&vt[13], (void*)hkSetCoop);
     }
     if (d2) d2->Release();
     return hr;
@@ -270,14 +396,15 @@ static HRESULT WINAPI hkDirectInputCreateA(HINSTANCE i, DWORD v, LPDIRECTINPUTA*
     return hr;
 }
 
-// ---- import table patching (game executable only) ----
-static bool patchImport(const char* dll, const char* name, void* fn) {
-    BYTE* base = (BYTE*)GetModuleHandleA(nullptr);
+// ---- import table patching ----
+bool patchImport(HMODULE mod, const char* name, void* fn) {
+    BYTE* base = (BYTE*)mod;
+    if (!base) return false;
     auto nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
     auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
     if (!dir.VirtualAddress) return false;
     for (auto d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); d->Name; d++) {
-        if (_stricmp((char*)base + d->Name, dll) || !d->OriginalFirstThunk) continue;
+        if (!d->OriginalFirstThunk) continue;
         auto o = (IMAGE_THUNK_DATA*)(base + d->OriginalFirstThunk);
         auto t = (IMAGE_THUNK_DATA*)(base + d->FirstThunk);
         for (; o->u1.AddressOfData; o++, t++) {
@@ -286,37 +413,47 @@ static bool patchImport(const char* dll, const char* name, void* fn) {
                 return swapPtr((void**)&t->u1.Function, fn);
         }
     }
-    wlog("import %s!%s not found", dll, name);
+    wlog("import %s not found", name);
     return false;
 }
 void installHooks() {
     int n = 0;
+    HMODULE exe = GetModuleHandleA(nullptr);
     if (cfg.fixClock) {
-        n += patchImport("KERNEL32.dll", "GetTickCount", (void*)hkTicks);
-        n += patchImport("WINMM.dll", "timeGetTime", (void*)hkTicks);
+        n += patchImport(exe, "GetTickCount", (void*)hkTicks);
+        n += patchImport(exe, "timeGetTime", (void*)hkTicks);
     }
-    n += patchImport("USER32.dll", "GetClientRect", (void*)hkGetClientRect);
-    n += patchImport("USER32.dll", "ClientToScreen", (void*)hkClientToScreen);
-    n += patchImport("USER32.dll", "ScreenToClient", (void*)hkScreenToClient);
-    n += patchImport("USER32.dll", "GetCursorPos", (void*)hkGetCursorPos);
-    n += patchImport("USER32.dll", "SetCursorPos", (void*)hkSetCursorPos);
-    n += patchImport("USER32.dll", "PeekMessageA", (void*)hkPeekMessageA);
-    n += patchImport("GDI32.dll", "CreateFontIndirectA", (void*)hkCreateFontIndirectA);
-    n += patchImport("GDI32.dll", "CreateFontA", (void*)hkCreateFontA);
-    n += patchImport("DINPUT.dll", "DirectInputCreateA", (void*)hkDirectInputCreateA);
+    n += patchImport(exe, "GetClientRect", (void*)hkGetClientRect);
+    n += patchImport(exe, "ClientToScreen", (void*)hkClientToScreen);
+    n += patchImport(exe, "ScreenToClient", (void*)hkScreenToClient);
+    n += patchImport(exe, "GetCursorPos", (void*)hkGetCursorPos);
+    n += patchImport(exe, "SetCursorPos", (void*)hkSetCursorPos);
+    n += patchImport(exe, "PeekMessageA", (void*)hkPeekMessageA);
+    n += patchImport(exe, "SystemParametersInfoA", (void*)hkSystemParametersInfoA);
+    n += patchImport(exe, "CreateFontIndirectA", (void*)hkCreateFontIndirectA);
+    n += patchImport(exe, "CreateFontA", (void*)hkCreateFontA);
+    n += patchImport(exe, "DirectInputCreateA", (void*)hkDirectInputCreateA);
+    if (HMODULE compat = GetModuleHandleA("AcGenral.dll")) patchImport(compat, "SetWindowsHookExA", (void*)hkCompatHook);
     wlog("%d import hooks installed", n);
 }
 
 static void loadConfig() {
-    char ini[MAX_PATH], b[64];
-    sprintf_s(ini, "%smw3wrap.ini", g_dir);
+    char b[96];
+    char* ini = s_ini;
+    sprintf_s(s_ini, "%smw3wrap.ini", g_dir);
     auto geti = [&](const char* k, int d) { return (int)GetPrivateProfileIntA("mw3wrap", k, d, ini); };
     GetPrivateProfileStringA("mw3wrap", "MaxFPS", "60", b, sizeof b, ini);
     cfg.maxFps = atof(b);
     cfg.vsync = geti("VSync", cfg.vsync);
     cfg.renderScale = geti("RenderScale", cfg.renderScale);
     cfg.stretch = geti("Stretch", cfg.stretch);
-    cfg.windowed = geti("Windowed", cfg.windowed);
+    if (geti("Windowed", 0)) cfg.displayMode = DM_WINDOWED; // older settings files
+    GetPrivateProfileStringA("mw3wrap", "DisplayMode", "", b, sizeof b, ini);
+    for (int i = 0; i < 3; i++) if (!_stricmp(b, kModeNames[i])) cfg.displayMode = i;
+    GetPrivateProfileStringA("mw3wrap", "WindowRect", "", b, sizeof b, ini);
+    RECT& wr = s_windowRect;
+    if (sscanf_s(b, "%ld,%ld,%ld,%ld", &wr.left, &wr.top, &wr.right, &wr.bottom) != 4 || wr.right - wr.left < 200 || wr.bottom - wr.top < 150) wr = {};
+    cfg.widescreen = geti("Widescreen", cfg.widescreen);
     cfg.mipmaps = geti("Mipmaps", cfg.mipmaps);
     cfg.anisotropy = geti("Anisotropy", cfg.anisotropy);
     cfg.fixClock = geti("FixClock", cfg.fixClock);
@@ -343,5 +480,6 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     SetProcessDPIAware(); // otherwise Windows scales the window a second time
     wlog("MW3 wrapper loaded; Windows uptime %.1f h, max %.0f fps", GetTickCount64() / 3600000.0, cfg.maxFps);
     installHooks();
+    patchGame();
     return TRUE;
 }

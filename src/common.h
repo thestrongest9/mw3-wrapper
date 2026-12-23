@@ -16,8 +16,9 @@ struct Config {
     double maxFps = 60.0;     // 0 = unlimited (not recommended, see readme)
     int vsync = 0;
     int renderScale = 0;      // 0 = auto (match monitor), otherwise 1..8
-    int stretch = 0;          // 0 = keep 4:3, 1 = fill the monitor
-    int windowed = 0;
+    int stretch = 0;          // 0 = keep the picture's shape, 1 = fill the window
+    int displayMode = 0;      // DM_*
+    int widescreen = 1;       // missions use the monitor's shape instead of 4:3
     int mipmaps = 1;
     int anisotropy = 8;
     int fixClock = 1;
@@ -25,6 +26,7 @@ struct Config {
     int shotSeconds = 0;      // debug: dump the front buffer every N seconds
     int log = 1;
 };
+enum { DM_BORDERLESS, DM_FULLSCREEN, DM_WINDOWED };
 extern Config cfg;
 extern HMODULE g_self;
 extern char g_dir[MAX_PATH]; // folder of the DLL, with trailing backslash
@@ -41,13 +43,19 @@ void frameLimit();
 struct WindowState {
     HWND hwnd = nullptr;
     int logicalW = 640, logicalH = 480; // resolution the game believes is set
-    int clientW = 0, clientH = 0;       // real client size in pixels
+    int clientW = 0, clientH = 0;       // real client size in pixels, without the row below
+    int hiddenRows = 0;                 // borderless: rows of the window below the screen edge
     RECT view = {};                     // where the game image sits inside the client area
 };
 extern WindowState g_win;
 void attachWindow(HWND h);
 void setLogicalMode(int w, int h);
 void computeView();
+bool patchImport(HMODULE mod, const char* name, void* fn);
+
+// ---- game.cpp: changes to Mech3.exe in memory (the file is never touched) ------------
+void patchGame();
+extern bool g_inMission;
 
 // ---- gl.cpp --------------------------------------------------------------------------
 enum PixFmt { PF_565, PF_1555, PF_4444, PF_Z };
@@ -95,3 +103,4 @@ void texDelete(unsigned& id);
 
 // ---- ddraw.cpp -----------------------------------------------------------------------
 void presentIfPending();
+void presentAgain();             // redraw the last frame, e.g. after a resize

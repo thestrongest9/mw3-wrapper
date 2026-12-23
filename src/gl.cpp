@@ -420,7 +420,7 @@ void rtPresent(RenderTarget& rt) {
     if (cw <= 0 || ch <= 0) return;
     glDisable(GL_SCISSOR_TEST);
     glColorMask(1, 1, 1, 1);
-    glViewport(0, 0, cw, ch);
+    glViewport(0, g_win.hiddenRows, cw, ch); // OpenGL counts from the bottom
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     const RECT& v = g_win.view;
