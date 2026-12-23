@@ -36,3 +36,8 @@ Tested: menus and Instant Action. Not tested yet: movies, campaign, multiplayer,
 | `build.bat` | Builds `build/ddraw.dll` |
 | `mw3wrap.ini` | Default settings, copied next to the game |
 | `.gitignore` | Keeps compiled output and game files out of the repository |
+| `LICENSE` | MIT license |
+
+## License
+
+MIT, see `LICENSE`. It covers the wrapper only. MechWarrior 3 belongs to its respective owners.
