@@ -10,6 +10,7 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
 - runs borderless, fullscreen or in a window, and makes Alt+Tab work
 - plays the CD music from files, so you do not need the disc in the drive
+- opens a launcher with display options, which also finds and adds missing music and videos
 
 No game files, music or videos are included. You need your own copy of each game.
 
@@ -39,7 +40,8 @@ No game files, music or videos are included. You need your own copy of each game
 3. If there is already a `ddraw.dll` in that folder, move it somewhere safe. It belongs to another wrapper.
 4. Copy both downloaded files into the folder. Do **not** put them in `C:\Windows`.
 5. Insert the game's disc or mount your disc image. With a No-CD patch the games start without it.
-6. Start `Mech3.exe`.
+6. Start `Mech3.exe`. The [launcher](#launcher) opens. Choose your options, add the music and videos if they are
+   missing, and press **Play**.
 
 If you have both games, do this for each folder. The files are the same.
 
@@ -48,43 +50,58 @@ To check that it is working, open `mw3wrap.log`, which appears in the same folde
 
 **To uninstall,** delete `ddraw.dll`, `mw3wrap.ini` and `mw3wrap.log` from the game folder.
 
-### Music (optional)
+## Launcher
+
+The launcher opens when you start the game. It is part of `ddraw.dll`, so there is no extra program to install.
+
+- **Display:** borderless fullscreen, fullscreen or a window, the window's size, the shape of the mission picture and
+  the 3D detail. By default everything matches your screen.
+- **Music and Videos:** shows whether the game has its music and, for MechWarrior 3, its videos. If something is
+  missing, the launcher looks for it in the game folder, and for videos also in your CD drives. You can also choose a
+  file or folder yourself. **Add** copies the files into the game folder.
+
+To start the game directly, untick **Show this window every time**. Hold Shift while starting the game to see the
+launcher again.
+
+### Music
 
 Both games play their music from audio tracks on the CD: track 2 in the menus and track 3 in missions. The wrapper
-can play them from files instead:
+can play them from files in a folder named `music` next to `Mech3.exe`. The launcher can add them from:
 
-1. Create a folder named `music` next to `Mech3.exe`.
-2. Copy the audio tracks from your own disc into it, named by track number: `Track02.wav`, `Track03.wav`. WAV, FLAC,
-   MP3, M4A and WMA files should work; only WAV has been tested.
+- a disc image made of a `.cue` and its `.bin` files
+- a folder with audio files that have the track number in their name, such as `Track02.wav`. WAV, FLAC, MP3, M4A and
+  WMA files should work; only WAV has been tested
 
-If you have a disc image as a `.cue` with `.bin` files, `extract-music.ps1` from this repository does both steps. Run
-it in PowerShell:
+An `.iso` file cannot contain CD music, because that format only holds the data part of a disc. Without music files,
+the game uses the CD drive as before.
+
+`extract-music.ps1` copies the music out of a `.cue` image without the launcher:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File extract-music.ps1 "D:\Images\MW3.cue" "C:\MicroProse\MechWarrior3\music"
 ```
 
-An `.iso` file cannot contain CD music, because that format only holds the data part of a disc. Without a `music`
-folder, the game uses the CD drive as before.
-
 ### Intro and briefing videos (MechWarrior 3)
 
-The installer may leave the videos on the CD, and with the No-CD patch the game then skips them. To get them back, copy
-the `VIDEO` folder from your disc or disc image into the game folder, so that `video\intro.avi` is next to `Mech3.exe`.
-Pirate's Moon has no videos.
+The installer may leave the videos on the CD, and with the No-CD patch the game then skips them. The launcher can add
+them from the disc, its `VIDEO` folder, or a disc image (`.iso`, or `.cue` with its `.bin` files). They end up in a
+folder named `video` next to `Mech3.exe`. Pirate's Moon has no videos.
 
 ## Settings
 
-Edit `mw3wrap.ini` in Notepad and restart the game.
+The launcher changes the most useful settings. For the rest, edit `mw3wrap.ini` in Notepad and restart the game.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `Launcher` | `1` | `1` = show the launcher, `0` = only when Shift is held while the game starts |
 | `MaxFPS` | `60` | Frame rate limit. Higher values are untested and may upset the physics. `0` = no limit |
 | `FixClock` | `1` | Uses the corrected game clock. Leave this on |
 | `VSync` | `0` | `1` = sync to the monitor |
 | `RenderScale` | `0` | 3D detail. `0` = match the monitor, `1` = original, up to `8` |
 | `DisplayMode` | `borderless` | `borderless`, `fullscreen` or `windowed`, see below |
+| `WindowSize` | `auto` | Size of the picture in windowed mode, such as `1280x720`. `auto` = two thirds of the screen |
 | `Widescreen` | `1` | `1` = missions fill a wide monitor and show more at the sides, `0` = always 4:3 |
+| `MissionShape` | `auto` | Shape of missions, such as `16:9`. `auto` = match the screen or window |
 | `Stretch` | `0` | `1` = stretch the 4:3 menus to fill the screen |
 | `Mipmaps` | `1` | Smoother distant textures |
 | `Anisotropy` | `8` | Sharper textures at an angle. `1` = off |
@@ -110,11 +127,11 @@ Press **Alt+Enter** at any time to switch to a window and back.
 - **Message about OpenGL 3.3:** update your graphics driver.
 - **Antivirus warning:** the DLL is not signed, so some programs may flag it. You can build it yourself from
   the source instead.
-- **No music:** see [Music](#music-optional). `mw3wrap.log` says how many music files were found.
+- **No music:** see [Music](#music). `mw3wrap.log` says how many music files were found.
 - **The intro is skipped:** see [Intro and briefing videos](#intro-and-briefing-videos-mechwarrior-3).
 - **Colours look pale with Windows HDR on:** the game has no HDR, so Windows converts its colours. Turn HDR off
   with Win+Alt+B, or adjust the SDR brightness in the Windows HDR settings.
-- **Missions are still 4:3:** widescreen needs one of the game versions listed above and a wide monitor.
+- **Missions are still 4:3:** widescreen needs one of the game versions listed above and a wide monitor or window.
   `mw3wrap.log` says which game was recognised and whether widescreen is on.
 - **Pirate's Moon asks for DirectX 7:** you do not need to install it. Check that the newest `ddraw.dll` from this
   repository is in the Pirate's Moon folder.
@@ -125,7 +142,7 @@ Press **Alt+Enter** at any time to switch to a window and back.
 
 | Works | Not tested yet |
 | --- | --- |
-| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off, music from WAV files. MechWarrior 3: the intro video | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, campaign and briefing videos, music formats other than WAV, campaign, multiplayer, joysticks, changing the resolution in the game's options |
+| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off, music from WAV files, the launcher. MechWarrior 3: the intro video | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, campaign and briefing videos, music formats other than WAV, campaign, multiplayer, joysticks, changing the resolution in the game's options |
 
 ## Building from source
 
@@ -140,6 +157,8 @@ Press **Alt+Enter** at any time to switch to a window and back.
 - **Clock:** the game keeps `GetTickCount()*0.001` in a 32-bit float, so its time step gets coarser the longer
   Windows has been running (0.125 s after about 12 days). The wrapper counts from the start of the game
   instead, with a precise timer.
+- **Launcher:** the wrapper takes over the program's first instruction in memory, shows the launcher, and then lets the
+  game start normally.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
 - **Alt+Tab:** Windows applies a compatibility fix to `Mech3.exe` that swallows Alt+Tab and the Windows key. The
   wrapper refuses that one keyboard hook.
@@ -164,6 +183,8 @@ Press **Alt+Enter** at any time to switch to a window and back.
 | `src/hooks.cpp` | Startup, settings, clock, frame cap, window, mouse, input, fonts |
 | `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; video volume |
 | `src/music.cpp` | Plays the CD music from files |
+| `src/launcher.cpp`, `src/launcher.h` | The launcher window |
+| `src/import.cpp` | Finds music and videos and copies them from folders and disc images |
 | `src/ddraw.def` | Names the DLL exports |
 | `test/smoke.cpp` | Pixel test for the DLL (written, but not run successfully yet) |
 | `build.bat` | Builds `build/ddraw.dll` |

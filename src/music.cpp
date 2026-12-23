@@ -1,7 +1,7 @@
 // CD music from files. The games play audio tracks from their disc through MCI ("cdaudio"): track 2 in
 // the menus, track 3 in missions. If there is a "music" folder next to the game, this file answers
 // those commands and plays the files instead. Without one, the real CD drive is used as before.
-#include "common.h"
+#include "launcher.h"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -249,8 +249,9 @@ static MMRESULT WINAPI hkAuxGetDevCapsA(UINT_PTR, LPAUXCAPSA c, UINT size) {
 static MMRESULT WINAPI hkAuxGetVolume(UINT, LPDWORD v) { *v = s_volume; return MMSYSERR_NOERROR; }
 static MMRESULT WINAPI hkAuxSetVolume(UINT, DWORD v) { s_volume = v; return MMSYSERR_NOERROR; }
 
+const wchar_t* const kAudioTypes[6] = { L"wav", L"flac", L"mp3", L"m4a", L"wma", L"ogg" };
 // "Track02.mp3", "Game (Track 2).wav" and "02 - Title.flac" are all track 2.
-static int trackOf(const wchar_t* name) {
+int trackOf(const wchar_t* name) {
     std::wstring s(name);
     for (auto& c : s) c = towlower(c);
     size_t i = s.rfind(L"track");
@@ -269,7 +270,7 @@ void installMusic(HMODULE exe) {
     slash[1] = 0;
     std::wstring folder = std::wstring(dir) + L"music\\";
     int count = 0;
-    for (const wchar_t* ext : { L"wav", L"flac", L"mp3", L"m4a", L"wma", L"ogg" }) {
+    for (const wchar_t* ext : kAudioTypes) {
         WIN32_FIND_DATAW f;
         HANDLE h = FindFirstFileW((folder + L"*." + ext).c_str(), &f);
         if (h == INVALID_HANDLE_VALUE) continue;

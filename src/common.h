@@ -26,10 +26,16 @@ struct Config {
     int shotSeconds = 0;      // debug: dump the front buffer every N seconds
     int music = 1;            // play CD music from the "music" folder, if there is one
     int log = 1;
+    int launcher = 1;         // show the launcher before the game
+    int windowW = 0, windowH = 0; // size of the picture in windowed mode, 0 = fit the screen
+    double shape = 0;         // width / height of missions, 0 = match the screen or window
 };
 enum { DM_BORDERLESS, DM_FULLSCREEN, DM_WINDOWED };
 extern Config cfg;
 extern HMODULE g_self;
+struct Shape { const wchar_t *name, *label; double value; };
+enum { kShapeCount = 6 };
+extern const Shape kShapes[kShapeCount]; // the choices; the second is the original 4:3
 extern char g_dir[MAX_PATH]; // folder of the DLL, with trailing backslash
 
 void wlog(const char* fmt, ...);
@@ -49,12 +55,18 @@ struct WindowState {
     RECT view = {};                     // where the game image sits inside the client area
 };
 extern WindowState g_win;
+extern RECT g_windowRect;   // last position in windowed mode, empty = none
+extern HMONITOR g_monitor;  // screen to start on, null = where the game opens its window
+SIZE pictureArea();         // size of the area the game will be shown in
 void attachWindow(HWND h);
 void setLogicalMode(int w, int h);
 void computeView();
 bool patchImport(HMODULE mod, const char* name, void* fn);
 
 // ---- game.cpp: changes to Mech3.exe in memory (the file is never touched) ------------
+void findGame();
+const wchar_t* gameName(); // null = unknown version
+bool gameHasMovies();
 void patchGame();
 void syncMenuPointer(LONG* move, double fx, double fy);
 extern bool g_inMission;

@@ -238,13 +238,17 @@ static bool wideCodeMatches() {
     return ok;
 }
 
-void patchGame() {
+void findGame() {
     BYTE* exe = (BYTE*)GetModuleHandleA(nullptr);
     auto nt = (IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew);
     if (exe == (BYTE*)0x400000 && nt->OptionalHeader.SizeOfImage > 0x200000)
         for (auto& k : kGames) if (isGame(k)) { g = &k; break; }
+    wlog("game: %s", g ? g->name : "unknown version");
+}
+const wchar_t* gameName() { return !g ? nullptr : g == &kGames[0] ? L"MechWarrior 3" : L"MechWarrior 3: Pirate's Moon"; }
+bool gameHasMovies() { return g && g->movieVolume; }
+void patchGame() {
     if (!g) { wlog("unknown game version: widescreen is off"); return; }
-    wlog("game: %s", g->name);
     bool c = g->stack;
     for (DWORD a : g->missionCalls) redirectCall(a, c ? (void*)missionModeC : (void*)missionMode);
     for (DWORD a : g->menuCalls) redirectCall(a, c ? (void*)menuModeC : (void*)menuMode);
@@ -254,8 +258,9 @@ void patchGame() {
     if (!cfg.widescreen) return;
 
     if (!room || !wideCodeMatches()) { wlog("unexpected code in the game: widescreen is off"); return; }
-    double shape = double(GetSystemMetrics(SM_CXSCREEN)) / GetSystemMetrics(SM_CYSCREEN);
-    if (shape < 1.4) { wlog("monitor is not wide"); return; }
+    SIZE area = pictureArea();
+    double shape = cfg.shape > 0 ? cfg.shape : double(area.cx) / area.cy;
+    if (shape < 1.4) { wlog("the picture is not wide: missions stay 4:3"); return; }
     if (shape > 3.6) shape = 3.6;
     DWORD biggest = 1600 * 1200 * 2;
     for (int m = 0; m < 5; m++) {

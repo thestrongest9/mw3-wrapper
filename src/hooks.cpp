@@ -1,6 +1,7 @@
 // Everything that is not graphics: DLL entry, config, clock, frame limiter, window and input.
-#include "common.h"
+#include "launcher.h"
 #define DIRECTINPUT_VERSION 0x0500
+#include <algorithm>
 #include <dinput.h>
 #include <shobjidl.h>
 #include <stdio.h>
@@ -106,32 +107,50 @@ static void updateClient() {
 
 // ---- display modes ----
 static const char* kModeNames[] = { "borderless", "fullscreen", "windowed" };
-static RECT s_windowRect;       // last position in windowed mode
+RECT g_windowRect;
+HMONITOR g_monitor;
+const Shape kShapes[kShapeCount] = { { L"auto", L"Match the screen or window (recommended)", 0 }, { L"4:3", L"4:3, as in 1999", 4 / 3.0 },
+    { L"16:10", L"16:10", 1.6 }, { L"16:9", L"16:9", 16 / 9.0 }, { L"21:9", L"21:9", 64 / 27.0 }, { L"32:9", L"32:9", 32 / 9.0 } };
 static bool s_placing;
 static char s_ini[MAX_PATH];
 
 static void saveWindowRect() {
     if (!g_win.hwnd || cfg.displayMode != DM_WINDOWED || IsIconic(g_win.hwnd) || IsZoomed(g_win.hwnd)) return;
-    GetWindowRect(g_win.hwnd, &s_windowRect);
+    GetWindowRect(g_win.hwnd, &g_windowRect);
+}
+static SIZE windowSize(const RECT& screen) { // of the picture inside a new window
+    if (cfg.windowW > 0 && cfg.windowH > 0) return { cfg.windowW, cfg.windowH };
+    return { (screen.right - screen.left) * 2 / 3, (screen.bottom - screen.top) * 2 / 3 }; // in the screen's own shape
+}
+SIZE pictureArea() {
+    MONITORINFO mi = { sizeof mi };
+    GetMonitorInfoA(g_monitor ? g_monitor : MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
+    if (cfg.displayMode != DM_WINDOWED) return { mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top };
+    if (IsRectEmpty(&g_windowRect)) return windowSize(mi.rcMonitor);
+    RECT frame = {};
+    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+    return { std::max(1L, g_windowRect.right - g_windowRect.left - frame.right + frame.left), std::max(1L, g_windowRect.bottom - g_windowRect.top - frame.bottom + frame.top) };
 }
 static void placeWindow() {
     HWND h = g_win.hwnd;
     MONITORINFO mi = { sizeof mi };
-    GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi);
+    static bool placed;
+    GetMonitorInfoA(!placed && g_monitor ? g_monitor : MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mi);
+    placed = true;
     RECT r = mi.rcMonitor;
     LONG style = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS; // the boxes let the taskbar minimise it
     if (cfg.displayMode == DM_WINDOWED) {
         style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-        if (IsRectEmpty(&s_windowRect) || !MonitorFromRect(&s_windowRect, MONITOR_DEFAULTTONULL)) {
-            // First time: two thirds of the monitor, in the monitor's own shape.
-            RECT c = { 0, 0, (r.right - r.left) * 2 / 3, (r.bottom - r.top) * 2 / 3 };
+        if (IsRectEmpty(&g_windowRect) || !MonitorFromRect(&g_windowRect, MONITOR_DEFAULTTONULL)) {
+            SIZE z = windowSize(r);
+            RECT c = { 0, 0, z.cx, z.cy };
             AdjustWindowRect(&c, style, FALSE);
             int ww = c.right - c.left, wh = c.bottom - c.top;
-            s_windowRect.left = (mi.rcWork.left + mi.rcWork.right - ww) / 2;
-            s_windowRect.top = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
-            s_windowRect.right = s_windowRect.left + ww; s_windowRect.bottom = s_windowRect.top + wh;
+            g_windowRect.left = (mi.rcWork.left + mi.rcWork.right - ww) / 2;
+            g_windowRect.top = std::max(mi.rcWork.top, (mi.rcWork.top + mi.rcWork.bottom - wh) / 2);
+            g_windowRect.right = g_windowRect.left + ww; g_windowRect.bottom = g_windowRect.top + wh;
         }
-        r = s_windowRect;
+        r = g_windowRect;
     }
     // The graphics driver takes over the display for an OpenGL window of exactly the screen's size. With
     // HDR on, that switches the monitor to SDR and back: a black flash and different colours. One row
@@ -222,7 +241,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         saveWindowRect();
         if (cfg.displayMode == DM_WINDOWED) {
             char b[96];
-            sprintf_s(b, "%ld,%ld,%ld,%ld", s_windowRect.left, s_windowRect.top, s_windowRect.right, s_windowRect.bottom);
+            sprintf_s(b, "%ld,%ld,%ld,%ld", g_windowRect.left, g_windowRect.top, g_windowRect.right, g_windowRect.bottom);
             WritePrivateProfileStringA("mw3wrap", "WindowRect", b, s_ini);
         }
         ClipCursor(nullptr);
@@ -450,7 +469,6 @@ void installHooks() {
     n += patchImport(exe, "DirectInputCreateA", (void*)hkDirectInputCreateA);
     if (HMODULE compat = GetModuleHandleA("AcGenral.dll")) patchImport(compat, "SetWindowsHookExA", (void*)hkCompatHook);
     wlog("%d import hooks installed", n);
-    installMusic(exe);
 }
 
 static void loadConfig() {
@@ -467,7 +485,7 @@ static void loadConfig() {
     GetPrivateProfileStringA("mw3wrap", "DisplayMode", "", b, sizeof b, ini);
     for (int i = 0; i < 3; i++) if (!_stricmp(b, kModeNames[i])) cfg.displayMode = i;
     GetPrivateProfileStringA("mw3wrap", "WindowRect", "", b, sizeof b, ini);
-    RECT& wr = s_windowRect;
+    RECT& wr = g_windowRect;
     if (sscanf_s(b, "%ld,%ld,%ld,%ld", &wr.left, &wr.top, &wr.right, &wr.bottom) != 4 || wr.right - wr.left < 200 || wr.bottom - wr.top < 150) wr = {};
     cfg.widescreen = geti("Widescreen", cfg.widescreen);
     cfg.mipmaps = geti("Mipmaps", cfg.mipmaps);
@@ -477,6 +495,52 @@ static void loadConfig() {
     cfg.shotSeconds = geti("DebugShotSeconds", cfg.shotSeconds);
     cfg.music = geti("Music", cfg.music);
     cfg.log = geti("Log", cfg.log);
+    cfg.launcher = geti("Launcher", cfg.launcher);
+    GetPrivateProfileStringA("mw3wrap", "WindowSize", "", b, sizeof b, ini);
+    if (sscanf_s(b, "%dx%d", &cfg.windowW, &cfg.windowH) != 2 || cfg.windowW < 320 || cfg.windowH < 240) cfg.windowW = cfg.windowH = 0;
+    GetPrivateProfileStringA("mw3wrap", "MissionShape", "", b, sizeof b, ini);
+    double sw, sh;
+    if (sscanf_s(b, "%lf:%lf", &sw, &sh) == 2 && sw > 0 && sh > 0) {
+        cfg.shape = sw / sh;
+        for (auto& k : kShapes) if (std::wstring(b, b + strlen(b)) == k.name) cfg.shape = k.value; // "21:9" screens are 64:27
+    }
+}
+
+// ---- start of the game ----
+// DLLs may not open windows while they load, so the launcher runs from the program's entry point.
+static BYTE* s_entry;
+static BYTE s_entryCode[5];
+static void entryCode(const BYTE* p) {
+    DWORD old;
+    VirtualProtect(s_entry, 5, PAGE_EXECUTE_READWRITE, &old);
+    memcpy(s_entry, p, 5);
+    VirtualProtect(s_entry, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), s_entry, 5);
+}
+static void __cdecl begin() {
+    entryCode(s_entryCode);
+    if (cfg.launcher || GetAsyncKeyState(VK_SHIFT) < 0) {
+        if (!showLauncher()) { wlog("closed in the launcher"); ExitProcess(0); }
+        QueryPerformanceCounter(&s_start); // the game's clock starts now
+    }
+    installMusic(GetModuleHandleA(nullptr));
+    patchGame();
+}
+static __declspec(naked) void entryStub() {
+    __asm {
+        pushad
+        call begin
+        popad
+        jmp dword ptr [s_entry]
+    }
+}
+static void hookEntry() {
+    BYTE* exe = (BYTE*)GetModuleHandleA(nullptr);
+    s_entry = exe + ((IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew))->OptionalHeader.AddressOfEntryPoint;
+    memcpy(s_entryCode, s_entry, 5);
+    BYTE jump[5] = { 0xE9 };
+    *(DWORD*)(jump + 1) = (DWORD)&entryStub - (DWORD)(s_entry + 5);
+    entryCode(jump);
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
@@ -497,6 +561,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     SetProcessDPIAware(); // otherwise Windows scales the window a second time
     wlog("MW3 wrapper loaded; Windows uptime %.1f h, max %.0f fps", GetTickCount64() / 3600000.0, cfg.maxFps);
     installHooks();
-    patchGame();
+    findGame();
+    hookEntry();
     return TRUE;
 }
