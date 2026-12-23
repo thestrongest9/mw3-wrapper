@@ -135,8 +135,36 @@ Press **Alt+Enter** at any time to switch to a window and back.
   `mw3wrap.log` says which game was recognised and whether widescreen is on.
 - **Pirate's Moon asks for DirectX 7:** you do not need to install it. Check that the newest `ddraw.dll` from this
   repository is in the Pirate's Moon folder.
+- **Zoom looks wrong, or Instant Action gets stuck:** see [Known issues](#known-issues).
 - **Anything else:** open an issue, say what you were doing, and attach `mw3wrap.log`. Copy the log before you
   start the game again, because it is overwritten each time.
+
+## Known issues
+
+Both were seen in MechWarrior 3 and are not fixed yet. Pirate's Moon has not been checked for them.
+
+### Zooming can disturb the picture outside the zoom circle
+
+- **What happens:** while zoomed in with **Z**, the area outside the zoom circle is sometimes affected too. 3D objects
+  in the distance shift and grow outwards.
+- **When:** sometimes, in missions. Seen with `DisplayMode=windowed` and `WindowSize=1280x720`; other modes and sizes
+  have not been checked.
+- **Cause:** not known. The game draws the zoom as a second, square 3D view and hides its corners to make a circle. One
+  possibility is that the corners are not hidden correctly.
+- **Workaround:** none known.
+- **Helpful in a report:** a screenshot while it happens, your `mw3wrap.ini`, and whether it also happens in
+  `borderless` or with `Widescreen=0`.
+
+### Instant Action can get stuck after pressing Accept
+
+- **What happens:** after you choose your mech and press **Accept**, the mission sometimes never loads and the game stays
+  on that screen.
+- **When:** sometimes. The same steps usually work on another try, and no setting is known to trigger it.
+- **Cause:** not known. The game loads missions in a second thread while the main one waits for it, so that thread may
+  be stopping or never finishing.
+- **Workaround:** close the game with Task Manager and start it again.
+- **Helpful in a report:** `mw3wrap.log`, copied before you start the game again, the map and mech you chose, and
+  whether it was the first mission since starting the game.
 
 ## What has been tested
 
