@@ -1,0 +1,7 @@
+LIBRARY ddraw
+EXPORTS
+    DirectDrawCreate=_X_DirectDrawCreate@12
+    DirectDrawCreateEx=_X_DirectDrawCreateEx@16
+    DirectDrawCreateClipper=_X_DirectDrawCreateClipper@12
+    DirectDrawEnumerateA=_X_DirectDrawEnumerateA@8
+    DirectDrawEnumerateExA=_X_DirectDrawEnumerateExA@12

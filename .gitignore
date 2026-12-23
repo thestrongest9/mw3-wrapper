@@ -1,0 +1,24 @@
+# Compiled output (attach ddraw.dll to a GitHub release instead)
+build/
+*.dll
+*.exe
+*.obj
+*.lib
+*.exp
+*.pdb
+
+# Written while playing
+*.log
+*.bmp
+
+# MechWarrior 3 files: copyrighted, never commit
+*.zbd
+*.wav
+*.ifr
+*.isu
+*.iso
+*.cue
+*.bin
+zbd/
+pilots/
+configs/
