@@ -174,6 +174,7 @@ static void activated(bool on) {
     if (on == s_active) { confine(on); return; }
     s_active = on;
     wlog("%s", on ? "game in front" : "game in background");
+    musicBackground(!on);
     confine(on);
     addTaskbarButton();
     if (cfg.displayMode == DM_WINDOWED) return;
@@ -449,6 +450,7 @@ void installHooks() {
     n += patchImport(exe, "DirectInputCreateA", (void*)hkDirectInputCreateA);
     if (HMODULE compat = GetModuleHandleA("AcGenral.dll")) patchImport(compat, "SetWindowsHookExA", (void*)hkCompatHook);
     wlog("%d import hooks installed", n);
+    installMusic(exe);
 }
 
 static void loadConfig() {
@@ -473,6 +475,7 @@ static void loadConfig() {
     cfg.fixClock = geti("FixClock", cfg.fixClock);
     cfg.confineMouse = geti("ConfineMouse", cfg.confineMouse);
     cfg.shotSeconds = geti("DebugShotSeconds", cfg.shotSeconds);
+    cfg.music = geti("Music", cfg.music);
     cfg.log = geti("Log", cfg.log);
 }
 

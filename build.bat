@@ -8,7 +8,7 @@ if not defined VS for /f "usebackq delims=" %%i in (`vswhere -latest -products *
 if not defined VS (echo Visual Studio C++ tools not found & exit /b 1)
 call "%VS%\VC\Auxiliary\Build\vcvarsamd64_x86.bat" >nul || exit /b 1
 if not exist build mkdir build
-cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /wd4838 /D_CRT_SECURE_NO_WARNINGS /LD src\ddraw.cpp src\gl.cpp src\hooks.cpp src\game.cpp ^
+cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /wd4838 /D_CRT_SECURE_NO_WARNINGS /LD src\ddraw.cpp src\gl.cpp src\hooks.cpp src\game.cpp src\music.cpp ^
    /Fobuild\ /Febuild\ddraw.dll /link /DEF:src\ddraw.def /IMPLIB:build\ddraw_wrap.lib ^
-   user32.lib gdi32.lib opengl32.lib winmm.lib dxguid.lib dinput8.lib ole32.lib
+   user32.lib gdi32.lib opengl32.lib winmm.lib dxguid.lib dinput8.lib ole32.lib mfuuid.lib
 exit /b %errorlevel%

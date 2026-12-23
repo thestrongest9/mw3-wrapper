@@ -24,6 +24,7 @@ struct Config {
     int fixClock = 1;
     int confineMouse = 1;
     int shotSeconds = 0;      // debug: dump the front buffer every N seconds
+    int music = 1;            // play CD music from the "music" folder, if there is one
     int log = 1;
 };
 enum { DM_BORDERLESS, DM_FULLSCREEN, DM_WINDOWED };
@@ -57,6 +58,10 @@ bool patchImport(HMODULE mod, const char* name, void* fn);
 void patchGame();
 void syncMenuPointer(LONG* move, double fx, double fy);
 extern bool g_inMission;
+
+// ---- music.cpp: CD music from files ---------------------------------------------------
+void installMusic(HMODULE exe);
+void musicBackground(bool on);
 
 // ---- gl.cpp --------------------------------------------------------------------------
 enum PixFmt { PF_565, PF_1555, PF_4444, PF_Z };

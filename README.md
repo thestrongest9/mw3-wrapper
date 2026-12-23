@@ -9,13 +9,14 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - maps the mouse correctly to the game's screen
 - shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
 - runs borderless, fullscreen or in a window, and makes Alt+Tab work
+- plays the CD music from files, so you do not need the disc in the drive
 
-No game files are included. You need your own copy of each game.
+No game files, music or videos are included. You need your own copy of each game.
 
 > **Game versions used:** the wrapper was developed and tested on
 >
 > - MechWarrior 3 with the official **1.2 patch** and the **Fix and No-CD patch for 1.2**
-> - Pirate's Moon **1.0**, as installed from the disc
+> - Pirate's Moon **1.0**, as installed from the disc and with a No-CD patch
 >
 > The patches are not included here. Other versions, and MechWarrior 3 1.2 without the No-CD patch, have not been
 > tested.
@@ -37,7 +38,7 @@ No game files are included. You need your own copy of each game.
    For Pirate's Moon this is usually `C:\MicroProse\MechWarrior 3 Pirate's Moon`.
 3. If there is already a `ddraw.dll` in that folder, move it somewhere safe. It belongs to another wrapper.
 4. Copy both downloaded files into the folder. Do **not** put them in `C:\Windows`.
-5. Insert the game's disc or mount your disc image. MechWarrior 3 with the No-CD patch starts without it.
+5. Insert the game's disc or mount your disc image. With a No-CD patch the games start without it.
 6. Start `Mech3.exe`.
 
 If you have both games, do this for each folder. The files are the same.
@@ -46,6 +47,31 @@ To check that it is working, open `mw3wrap.log`, which appears in the same folde
 `MW3 wrapper loaded`.
 
 **To uninstall,** delete `ddraw.dll`, `mw3wrap.ini` and `mw3wrap.log` from the game folder.
+
+### Music (optional)
+
+Both games play their music from audio tracks on the CD: track 2 in the menus and track 3 in missions. The wrapper
+can play them from files instead:
+
+1. Create a folder named `music` next to `Mech3.exe`.
+2. Copy the audio tracks from your own disc into it, named by track number: `Track02.wav`, `Track03.wav`. WAV, FLAC,
+   MP3, M4A and WMA files should work; only WAV has been tested.
+
+If you have a disc image as a `.cue` with `.bin` files, `extract-music.ps1` from this repository does both steps. Run
+it in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File extract-music.ps1 "D:\Images\MW3.cue" "C:\MicroProse\MechWarrior3\music"
+```
+
+An `.iso` file cannot contain CD music, because that format only holds the data part of a disc. Without a `music`
+folder, the game uses the CD drive as before.
+
+### Intro and briefing videos (MechWarrior 3)
+
+The installer may leave the videos on the CD, and with the No-CD patch the game then skips them. To get them back, copy
+the `VIDEO` folder from your disc or disc image into the game folder, so that `video\intro.avi` is next to `Mech3.exe`.
+Pirate's Moon has no videos.
 
 ## Settings
 
@@ -63,6 +89,7 @@ Edit `mw3wrap.ini` in Notepad and restart the game.
 | `Mipmaps` | `1` | Smoother distant textures |
 | `Anisotropy` | `8` | Sharper textures at an angle. `1` = off |
 | `ConfineMouse` | `1` | Keeps the mouse inside the game |
+| `Music` | `1` | Plays the CD music from the `music` folder, if there is one. `0` = only from a real disc |
 | `Log` | `1` | Writes `mw3wrap.log` |
 | `DebugShotSeconds` | `0` | Saves a picture every N seconds, for bug reports. `0` = off |
 
@@ -83,7 +110,8 @@ Press **Alt+Enter** at any time to switch to a window and back.
 - **Message about OpenGL 3.3:** update your graphics driver.
 - **Antivirus warning:** the DLL is not signed, so some programs may flag it. You can build it yourself from
   the source instead.
-- **No music:** the game plays its music from the CD, and some disc images do not include the audio tracks.
+- **No music:** see [Music](#music-optional). `mw3wrap.log` says how many music files were found.
+- **The intro is skipped:** see [Intro and briefing videos](#intro-and-briefing-videos-mechwarrior-3).
 - **Colours look pale with Windows HDR on:** the game has no HDR, so Windows converts its colours. Turn HDR off
   with Win+Alt+B, or adjust the SDR brightness in the Windows HDR settings.
 - **Missions are still 4:3:** widescreen needs one of the game versions listed above and a wide monitor.
@@ -97,7 +125,7 @@ Press **Alt+Enter** at any time to switch to a window and back.
 
 | Works | Not tested yet |
 | --- | --- |
-| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, movies, campaign, multiplayer, joysticks, changing the resolution in the game's options |
+| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off, music from WAV files. MechWarrior 3: the intro video | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, campaign and briefing videos, music formats other than WAV, campaign, multiplayer, joysticks, changing the resolution in the game's options |
 
 ## Building from source
 
@@ -123,6 +151,10 @@ Press **Alt+Enter** at any time to switch to a window and back.
   has one table of addresses per game.
 - **Escape menu:** the game blurs the picture behind it in a buffer that is too small for widescreen, which would
   crash MechWarrior 3. The wrapper makes the buffer larger.
+- **Music:** the games control the CD drive through Windows' MCI commands. If there are music files, the wrapper answers
+  those commands itself and plays the files with Windows Media Foundation.
+- **Video volume:** videos follow the sound volume setting, whose default makes them much quieter than the music. The
+  wrapper plays them at full loudness at that default.
 
 | File | Purpose |
 | --- | --- |
@@ -130,12 +162,14 @@ Press **Alt+Enter** at any time to switch to a window and back.
 | `src/ddraw.cpp` | DirectDraw and Direct3D objects the game talks to |
 | `src/gl.cpp` | OpenGL renderer |
 | `src/hooks.cpp` | Startup, settings, clock, frame cap, window, mouse, input, fonts |
-| `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions |
+| `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; video volume |
+| `src/music.cpp` | Plays the CD music from files |
 | `src/ddraw.def` | Names the DLL exports |
 | `test/smoke.cpp` | Pixel test for the DLL (written, but not run successfully yet) |
 | `build.bat` | Builds `build/ddraw.dll` |
 | `mw3wrap.ini` | Default settings |
-| `.gitignore` | Keeps compiled output and game files out of the repository |
+| `extract-music.ps1` | Copies the music tracks out of your own disc image |
+| `.gitignore` | Keeps compiled output, game files, music and videos out of the repository |
 | `LICENSE` | MIT license |
 
 ## License

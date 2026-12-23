@@ -14,6 +14,14 @@ build/
 # MechWarrior 3 files: copyrighted, never commit
 *.zbd
 *.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.wma
+music/
+*.avi
+video/
 *.ifr
 *.isu
 *.iso

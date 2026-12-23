@@ -29,6 +29,7 @@ struct Game {
     int fovStartLen[2];
     DWORD pictureSize, pictureBytes; // place that holds the size of the buffer for a whole 16-bit picture; that size
     DWORD pointer, pointerLimit, pointerScale; // menu pointer: x,y; the area it moves in; mouse speed
+    DWORD movieVolume;     // place that holds the volume movies are played at, 0 = no movies
 };
 static const Game kGames[] = {
     { "MechWarrior 3", false, 0x4AB6B0, 0x40D9D0, 0x40D5E0,
@@ -40,7 +41,7 @@ static const Game kGames[] = {
         { 0x57A2C6, 0x40D913, 0x40D922, 0x40D931 }, { 0x57A2EB, 0x40D93D, 0x40D94C, 0x40D95B },
         { 0x57A310, 0x40D967, 0x40D976, 0x40D985 } }, { 0xB8, 0xB9 },
       { { 0x83, 0xEC, 0x0C, 0x85, 0xC9, 0x75, 0x0C }, { 0x51, 0x85, 0xC9, 0x75, 0x0C } }, { 5, 3 },
-      0x55820E, 0x180000, 0x63D1D8, 0x63D1D0, 0x5ECE48 },
+      0x55820E, 0x180000, 0x63D1D8, 0x63D1D0, 0x5ECE48, 0x59AD89 },
     { "Pirate's Moon", true, 0x4AEFE0, 0x40B8E0, 0x40B490,
       { 0x483780, 0x483E08 }, 0x4AF379, { 0x484EE7, 0x4399F5 },
       0x43CC20, { 0x41DC4F, 0x41DCC9, 0x43C549 },
@@ -50,7 +51,7 @@ static const Game kGames[] = {
         { 0x59B580, 0x40B823, 0x40B832, 0x40B841 }, { 0x59B5A5, 0x40B84D, 0x40B85C, 0x40B86B },
         { 0x59B5CA, 0x40B877, 0x40B886, 0x40B895 } }, { 0xB8, 0x68 },
       { { 0x8B, 0x4C, 0x24, 0x04, 0x85, 0xC9, 0x75 }, { 0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0, 0x75 } }, { 6, 6 },
-      0x57A1BD, 0x3A9800, 0x66EF50, 0x66EF48, 0x6105CC },
+      0x57A1BD, 0x3A9800, 0x66EF50, 0x66EF48, 0x6105CC, 0 },
 };
 static const Game* g; // the one that is running
 
@@ -214,6 +215,13 @@ void syncMenuPointer(LONG* move, double fx, double fy) {
         at[i] = want - int(move[i] * scale[i]);
     }
 }
+// Movies follow the sound volume setting, and its default of one half makes them 10 dB quieter: far below
+// the music. Play them at twice the volume, which is full loudness at that default (1.0 is the most).
+static void raiseMovieVolume() {
+    const float twice = 2.0f;
+    BYTE* p = (BYTE*)g->movieVolume;
+    if (p && p[-1] == 0x68 && *(float*)p == 1.0f) write(g->movieVolume, &twice, 4);
+}
 static bool wideCodeMatches() {
     bool ok = callsTo(g->findKeyCall, g->findKey) && callsTo(g->readPointCall, g->readPoint);
     for (DWORD a : g->hudCalls) ok = ok && callsTo(a, g->loadHud);
@@ -241,6 +249,7 @@ void patchGame() {
     for (DWORD a : g->missionCalls) redirectCall(a, c ? (void*)missionModeC : (void*)missionMode);
     for (DWORD a : g->menuCalls) redirectCall(a, c ? (void*)menuModeC : (void*)menuMode);
     redirectCall(g->optionsCall, c ? (void*)optionsModeC : (void*)optionsMode);
+    raiseMovieVolume();
     bool room = growPictureBuffer(1600 * 1200 * 2);
     if (!cfg.widescreen) return;
 
