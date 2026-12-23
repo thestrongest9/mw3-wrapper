@@ -12,6 +12,10 @@ sits next to the game and:
 
 No game files are included. You need your own copy of MechWarrior 3.
 
+> **Game version used:** the wrapper was developed and tested on MechWarrior 3 with the official **1.2 patch** and
+> the **Fix and No-CD patch for 1.2**. Neither patch is included here. Other versions, and 1.2 without the
+> No-CD patch, have not been tested.
+
 ## Setup
 
 **You need**
@@ -26,7 +30,7 @@ No game files are included. You need your own copy of MechWarrior 3.
 2. Open the folder that contains `Mech3.exe`, for example `C:\MicroProse\MechWarrior3`.
 3. If there is already a `ddraw.dll` in that folder, move it somewhere safe. It belongs to another wrapper.
 4. Copy both downloaded files into the folder. Do **not** put them in `C:\Windows`.
-5. Insert your MechWarrior 3 disc or mount your disc image.
+5. Insert your MechWarrior 3 disc or mount your disc image. With the No-CD patch, the game starts without it.
 6. Start `Mech3.exe`.
 
 To check that it is working, open `mw3wrap.log`, which appears in the same folder. The first line should say
