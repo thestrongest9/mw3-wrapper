@@ -55,6 +55,7 @@ bool patchImport(HMODULE mod, const char* name, void* fn);
 
 // ---- game.cpp: changes to Mech3.exe in memory (the file is never touched) ------------
 void patchGame();
+void syncMenuPointer(LONG* move, double fx, double fy);
 extern bool g_inMission;
 
 // ---- gl.cpp --------------------------------------------------------------------------

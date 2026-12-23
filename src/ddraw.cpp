@@ -775,10 +775,13 @@ extern "C" HRESULT WINAPI X_DirectDrawCreate(GUID*, LPDIRECTDRAW* o, IUnknown*) 
     *o = &(new DDraw)->v1;
     return DD_OK;
 }
+// Pirate's Moon refuses to start without DirectX 7, but only creates this object and releases it again.
+// It draws with the same older interfaces as MechWarrior 3, so there is no real DirectX 7 support here.
 extern "C" HRESULT WINAPI X_DirectDrawCreateEx(GUID*, LPVOID* o, REFIID, IUnknown*) {
-    wlog("DirectDrawCreateEx (DirectX 7) is not provided");
-    if (o) *o = nullptr;
-    return DDERR_UNSUPPORTED;
+    if (!o) return DDERR_INVALIDPARAMS;
+    wlog("DirectX 7 check answered");
+    *o = static_cast<IDirectDraw4*>(new DDraw);
+    return DD_OK;
 }
 extern "C" HRESULT WINAPI X_DirectDrawCreateClipper(DWORD, LPDIRECTDRAWCLIPPER* o, IUnknown*) { *o = new Clipper; return DD_OK; }
 extern "C" HRESULT WINAPI X_DirectDrawEnumerateA(LPDDENUMCALLBACKA cb, LPVOID ctx) {

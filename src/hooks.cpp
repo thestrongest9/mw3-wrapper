@@ -339,10 +339,24 @@ static bool reacquire(void* self, HRESULT hr) {
     if (!g_win.hwnd || GetForegroundWindow() != g_win.hwnd) return false;
     return SUCCEEDED(((PFN_Acquire)(*(void***)self)[7])(self));
 }
+// In a window the menus do not hold the mouse, so the game's pointer has to stay with the real one.
+// Otherwise the real one drifts out of the window unseen and the next click lands in another program.
+static void followPointer(DIMOUSESTATE* m) {
+    if (cfg.displayMode != DM_WINDOWED || g_inMission || !g_win.hwnd) return;
+    const RECT& v = g_win.view;
+    POINT p;
+    if (v.right <= v.left || v.bottom <= v.top || !GetCursorPos(&p)) return;
+    ScreenToClient(g_win.hwnd, &p);
+    if (!PtInRect(&v, p)) memset(m->rgbButtons, 0, sizeof m->rgbButtons); // a click on the title bar or outside
+    double x = double(p.x - v.left) / (v.right - v.left), y = double(p.y - v.top) / (v.bottom - v.top);
+    syncMenuPointer(&m->lX, x < 0 ? 0 : x > 1 ? 1 : x, y < 0 ? 0 : y > 1 ? 1 : y);
+}
 static HRESULT STDMETHODCALLTYPE hkGetState(void* self, DWORD n, LPVOID p) {
     DevHook* d = devOf(self);
     HRESULT hr = d->state(self, n, p);
-    return reacquire(self, hr) ? d->state(self, n, p) : hr;
+    if (reacquire(self, hr)) hr = d->state(self, n, p);
+    if (SUCCEEDED(hr) && n == sizeof(DIMOUSESTATE)) followPointer((DIMOUSESTATE*)p);
+    return hr;
 }
 static HRESULT STDMETHODCALLTYPE hkGetData(void* self, DWORD cb, LPDIDEVICEOBJECTDATA p, LPDWORD n, DWORD f) {
     DevHook* d = devOf(self);
