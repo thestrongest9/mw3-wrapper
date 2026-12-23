@@ -45,6 +45,9 @@ struct Surface : IDirectDrawSurface4 {
     int w, h, pitch;
     PixFmt fmt;
     DDSCAPS2 caps = {};
+    // The games draw some HUD lines one row past the bottom edge, which was harmless in video memory.
+    // So the pixels have spare rows above and below them; px() is the first real row.
+    enum { SPARE = 16 };
     std::vector<uint8_t> bits, before;
     Texture tex;
     Surface* back = nullptr;      // flip chain (owned) or attached Z buffer
@@ -61,8 +64,10 @@ struct Surface : IDirectDrawSurface4 {
         isPrimary = (c.dwCaps & DDSCAPS_PRIMARYSURFACE) != 0;
         isTarget = f != PF_Z && !(c.dwCaps & (DDSCAPS_SYSTEMMEMORY | DDSCAPS_TEXTURE)) &&
                    (c.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_BACKBUFFER | DDSCAPS_3DDEVICE));
-        if (f != PF_Z) bits.resize(pitch * h);
+        if (f != PF_Z) bits.resize(pitch * (h + 2 * SPARE));
     }
+    uint8_t* px() { return bits.data() + SPARE * pitch; }
+    const uint8_t* px() const { return bits.data() + SPARE * pitch; }
     ~Surface() {
         if (g_primary == this) { g_primary = nullptr; g_pending = false; }
         if (glReady()) { texDelete(glTex); rtDestroy(rt); }
@@ -74,17 +79,17 @@ struct Surface : IDirectDrawSurface4 {
         if (!isTarget || !glReady()) return false;
         if (!rt.fbo) {
             rtCreate(rt, w, h);
-            if (cpuValid) rtDrawPixels(rt, { 0, 0, w, h }, bits.data(), pitch, { 0, 0, w, h }, fmt, nullptr, -1);
+            if (cpuValid) rtDrawPixels(rt, { 0, 0, w, h }, px(), pitch, { 0, 0, w, h }, fmt, nullptr, -1);
         }
         return true;
     }
     void toCpu() {
         if (cpuValid || !rt.fbo) return;
-        rtReadback(rt, bits.data(), pitch);
+        rtReadback(rt, px(), pitch);
         cpuValid = true;
     }
     unsigned glTexture() {
-        if (texDirty) { texUpload(glTex, w, h, bits.data(), pitch, fmt); texDirty = false; }
+        if (texDirty) { texUpload(glTex, w, h, px(), pitch, fmt); texDirty = false; }
         return glTex;
     }
     void changed() { texDirty = true; if (isPrimary) { g_pending = true; presentThrottled(); } }
@@ -130,7 +135,7 @@ struct Surface : IDirectDrawSurface4 {
             if (IsRectEmpty(&dr)) return DD_OK;
             if (gpu()) { rtClearColor(rt, &dr, (uint16_t)fx->dwFillColor); cpuValid = false; }
             else for (int y = dr.top; y < dr.bottom; y++) {
-                uint16_t* d = (uint16_t*)(bits.data() + y * pitch);
+                uint16_t* d = (uint16_t*)(px() + y * pitch);
                 for (int x = dr.left; x < dr.right; x++) d[x] = (uint16_t)fx->dwFillColor;
             }
             changed();
@@ -143,7 +148,7 @@ struct Surface : IDirectDrawSurface4 {
         int key = (fl & DDBLT_KEYSRC) ? s->colorKey : (fl & DDBLT_KEYSRCOVERRIDE) ? (int)fx->ddckSrcColorkey.dwColorSpaceLowValue : -1;
         if (gpu()) {
             if (key < 0 && s != this && s->gpu()) rtBlit(rt, dr, s->rt, sr);
-            else { s->toCpu(); rtDrawPixels(rt, dr, s->bits.data(), s->pitch, sr, s->fmt, nullptr, key); }
+            else { s->toCpu(); rtDrawPixels(rt, dr, s->px(), s->pitch, sr, s->fmt, nullptr, key); }
             cpuValid = false;
         } else { s->toCpu(); cpuBlt(dr, *s, sr, key); }
         changed();
@@ -168,8 +173,8 @@ struct Surface : IDirectDrawSurface4 {
         bool up = &s == this && d.top > r.top; // overlapping scroll
         for (int i = 0; i < dh; i++) {
             int y = up ? dh - 1 - i : i;
-            uint16_t* o = (uint16_t*)(bits.data() + (d.top + y) * pitch) + d.left;
-            const uint16_t* n = (const uint16_t*)(s.bits.data() + (r.top + y * sh / dh) * s.pitch) + r.left;
+            uint16_t* o = (uint16_t*)(px() + (d.top + y) * pitch) + d.left;
+            const uint16_t* n = (const uint16_t*)(s.px() + (r.top + y * sh / dh) * s.pitch) + r.left;
             if (plain) { memmove(o, n, dw * 2); continue; }
             for (int x = 0; x < dw; x++) { uint16_t p = n[x * sw / dw]; if (key < 0 || p != key) o[x] = p; }
         }
@@ -215,7 +220,7 @@ struct Surface : IDirectDrawSurface4 {
         dib = CreateDIBSection(dc, (BITMAPINFO*)&bi, DIB_RGB_COLORS, &dibBits, nullptr, 0);
         if (!dib) { DeleteDC(dc); dc = nullptr; return DDERR_GENERIC; }
         dibOld = (HBITMAP)SelectObject(dc, dib);
-        memcpy(dibBits, bits.data(), bits.size());
+        memcpy(dibBits, px(), pitch * h);
         before = bits;
         *o = dc;
         return DD_OK;
@@ -223,7 +228,7 @@ struct Surface : IDirectDrawSurface4 {
     H M ReleaseDC(HDC) {
         if (!dc) return DDERR_NODC;
         GdiFlush();
-        memcpy(bits.data(), dibBits, bits.size());
+        memcpy(px(), dibBits, pitch * h);
         SelectObject(dc, dibOld); DeleteObject(dib); DeleteDC(dc);
         dc = nullptr; dib = nullptr;
         writeBack();
@@ -232,7 +237,7 @@ struct Surface : IDirectDrawSurface4 {
     // Send only what the CPU touched, so sharp upscaled 3D underneath is not replaced by its
     // low-resolution readback.
     void writeBack() {
-        if (gpu()) rtDrawPixels(rt, { 0, 0, w, h }, bits.data(), pitch, { 0, 0, w, h }, fmt, before.data(), -1);
+        if (gpu()) rtDrawPixels(rt, { 0, 0, w, h }, px(), pitch, { 0, 0, w, h }, fmt, before.data() + SPARE * pitch, -1);
         changed();
     }
     void fillDesc(DDSURFACEDESC2* d) {
@@ -256,7 +261,7 @@ struct Surface : IDirectDrawSurface4 {
         lockWrites = !(f & DDLOCK_READONLY);
         if (lockWrites && isTarget) before = bits;
         fillDesc(d);
-        d->lpSurface = bits.data() + (r ? r->top * pitch + r->left * 2 : 0);
+        d->lpSurface = px() + (r ? r->top * pitch + r->left * 2 : 0);
         d->dwFlags |= DDSD_LPSURFACE;
         locked = true;
         return DD_OK;
