@@ -378,13 +378,36 @@ static HRESULT STDMETHODCALLTYPE hkGetState(void* self, DWORD n, LPVOID p) {
     if (SUCCEEDED(hr) && n == sizeof(DIMOUSESTATE)) followPointer((DIMOUSESTATE*)p);
     return hr;
 }
-static HRESULT STDMETHODCALLTYPE hkGetData(void* self, DWORD cb, LPDIDEVICEOBJECTDATA p, LPDWORD n, DWORD f) {
+static HRESULT readData(void* self, DWORD cb, LPDIDEVICEOBJECTDATA p, LPDWORD n, DWORD f) {
     DevHook* d = devOf(self);
     DWORD want = n ? *n : 0;
     HRESULT hr = d->data(self, cb, p, n, f);
     if (!reacquire(self, hr)) return hr;
     if (n) *n = want;
     return d->data(self, cb, p, n, f);
+}
+// The games read the keyboard queue in two places: every frame starts by emptying it, and the screen
+// that assigns a new key then asks for a single event. With a steady frame rate almost every key press
+// arrives while the frame limiter waits, so the first reader took it and the second never saw it. Keep
+// what the first one read and hand it to the second.
+static void* s_keyboard;
+static HRESULT STDMETHODCALLTYPE hkGetData(void* self, DWORD cb, LPDIDEVICEOBJECTDATA p, LPDWORD n, DWORD f) {
+    static DIDEVICEOBJECTDATA kept[256];
+    static DWORD count, next;
+    static bool asked; // a single event was requested since the queue was last emptied
+    if (self != s_keyboard || !p || !n || cb != sizeof(DIDEVICEOBJECTDATA) || f) return readData(self, cb, p, n, f);
+    if (*n == 1) {
+        asked = true;
+        if (next == count) return readData(self, cb, p, n, f);
+        *p = kept[next++];
+        return DI_OK;
+    }
+    HRESULT hr = readData(self, cb, p, n, f);
+    if (!asked) next = count = 0; // nobody is waiting for a key, so forget the old ones
+    asked = false;
+    if (next) { memmove(kept, kept + next, (count - next) * sizeof *kept); count -= next; next = 0; }
+    if (SUCCEEDED(hr)) for (DWORD i = 0; i < *n && count < 256; i++) kept[count++] = p[i];
+    return hr;
 }
 static HRESULT STDMETHODCALLTYPE hkSetCoop(void* self, HWND h, DWORD f) {
     DevHook* d = devOf(self);
@@ -402,6 +425,7 @@ static HRESULT STDMETHODCALLTYPE hkCreateDevice(void* self, REFGUID g, void** ou
     HRESULT hr = s_createDevice(self, g, out, u);
     wlog("DirectInput device %08lX: hr %08lX", g.Data1, hr);
     if (FAILED(hr)) return hr;
+    if (g == GUID_SysKeyboard) s_keyboard = *out;
     // The game upgrades some devices to IDirectInputDevice2, which may carry its own vtable.
     IDirectInputDevice2A* d2 = nullptr;
     ((IUnknown*)*out)->QueryInterface(IID_IDirectInputDevice2A, (void**)&d2);
