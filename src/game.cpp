@@ -2,6 +2,7 @@
 // mode, so those modes are widened in memory. The addresses are for MechWarrior 3 version 1.2 and
 // Pirate's Moon version 1.0 and are checked before anything is changed. No file on disk is touched.
 #include "common.h"
+#include <algorithm>
 #include <math.h>
 #include <string.h>
 
@@ -238,6 +239,21 @@ static bool wideCodeMatches() {
     return ok;
 }
 
+// The unofficial fix for MechWarrior 3 1.2 added code that keeps the ends of HUD lines inside 1024x768. In a
+// larger picture it squashes them: right of x = 1023 the triangle on a target became one upright line. Keep
+// the protection, but with the size of the picture that is being drawn.
+static void __fastcall hudLine(int x1, int y1, int x2, int y2, int color) {
+    int right = *(int*)0x8007CC - 1, bottom = *(int*)0x8007D0 - 1;
+    ((void(__fastcall*)(int, int, int, int, int))0x562940)(std::min(x1, right), std::min(y1, bottom), std::min(x2, right), std::min(y2, bottom), color);
+}
+static void fixHudLines() {
+    static const BYTE clampY[] = { 0x3D, 0x00, 0x03, 0, 0 }, clampX[] = { 0x3D, 0x00, 0x04, 0, 0 }; // cmp eax, 768 / 1024
+    if (g != &kGames[0] || !callsTo(0x5A69AD, 0x5A7575) || !callsTo(0x5A69FB, 0x562940)) return; // not the fixed version
+    if (memcmp((void*)0x5A7595, clampY, 5) || memcmp((void*)0x5A75D5, clampX, 5)) return;
+    redirectCall(0x5A69AD, (void*)hudLine);
+    wlog("HUD lines may use the whole picture");
+}
+
 void findGame() {
     BYTE* exe = (BYTE*)GetModuleHandleA(nullptr);
     auto nt = (IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew);
@@ -254,6 +270,7 @@ void patchGame() {
     for (DWORD a : g->menuCalls) redirectCall(a, c ? (void*)menuModeC : (void*)menuMode);
     redirectCall(g->optionsCall, c ? (void*)optionsModeC : (void*)optionsMode);
     raiseMovieVolume();
+    fixHudLines();
     bool room = growPictureBuffer(1600 * 1200 * 2);
     if (!cfg.widescreen) return;
 
