@@ -1,5 +1,6 @@
 // OpenGL backend. Targets are stored top row first, so only the final present flips.
 #include "common.h"
+#include <algorithm>
 #include <GL/gl.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -346,6 +347,23 @@ static void quad(GLuint tex, float x0, float y0, float x1, float y1, float u0, f
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+// The menus erase a turning mech by putting the background back pixel by pixel. "before" only shows a
+// change where the mech covered the middle of a pixel, so slivers of its sharper edges stayed behind.
+// Send the pixels around each change as well.
+static void growChanges(std::vector<uint32_t>& px, int w, int h, const uint8_t* bits, int pitch, PixFmt fmt) {
+    enum { REACH = 2 };
+    static std::vector<uint32_t> old;
+    old = px;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        const uint32_t* o = &old[y * w + x];
+        if (!*o) continue;
+        if (x && y && x < w - 1 && y < h - 1 && o[-1] && o[1] && o[-w] && o[w]) continue; // inside: the edge reaches as far
+        for (int v = std::max(y - REACH, 0); v <= std::min(y + REACH, h - 1); v++)
+            for (int u = std::max(x - REACH, 0); u <= std::min(x + REACH, w - 1); u++)
+                if (!px[v * w + u]) px[v * w + u] = toRGBA(((const uint16_t*)(bits + v * pitch))[u], fmt);
+    }
+}
+
 void rtDrawPixels(RenderTarget& rt, const RECT& dst, const uint8_t* bits, int pitch, const RECT& src,
                   PixFmt fmt, const uint8_t* before, int key) {
     int w = src.right - src.left, h = src.bottom - src.top;
@@ -368,6 +386,10 @@ void rtDrawPixels(RenderTarget& rt, const RECT& dst, const uint8_t* bits, int pi
         }
     }
     if (maxX < 0) return;
+    if (before && !g_inMission) { // "before" always comes with the whole picture
+        growChanges(tmp, w, h, bits, pitch, fmt);
+        minX = minY = 0; maxX = w - 1; maxY = h - 1;
+    }
     glFlushBatch();
     int uw = maxX - minX + 1, uh = maxY - minY + 1;
     glBindTexture(GL_TEXTURE_2D, s_scratchTex);
