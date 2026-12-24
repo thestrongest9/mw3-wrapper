@@ -45,6 +45,7 @@ void wlog(const char* fmt, ...);
 void installHooks();
 double nowSeconds();
 void frameLimit();
+void stayResponsive();
 
 // ---- window handling (hooks.cpp) -----------------------------------------------------
 struct WindowState {

@@ -295,9 +295,21 @@ static BOOL WINAPI hkSetCursorPos(int x, int y) {
     ClientToScreen(g_win.hwnd, &p);
     return SetCursorPos(p.x, p.y);
 }
+static ULONGLONG s_lastPeek; // when the game last looked at its messages
 static BOOL WINAPI hkPeekMessageA(LPMSG m, HWND h, UINT a, UINT b, UINT f) {
+    s_lastPeek = GetTickCount64();
     presentIfPending();
     return PeekMessageA(m, h, a, b, f);
+}
+
+// The games' message boxes ("Do you want to reassign it?") draw and read the mouse but never look at the
+// window's messages. After five seconds Windows calls that "Not Responding" and covers the game with a
+// lifeless copy that takes every click. Looking at the queue is enough to prevent it; nothing is removed.
+void stayResponsive() {
+    if (!g_win.hwnd || GetTickCount64() - s_lastPeek < 1000) return;
+    if (GetWindowThreadProcessId(g_win.hwnd, nullptr) != GetCurrentThreadId()) return;
+    MSG m;
+    PeekMessageA(&m, nullptr, 0, 0, PM_NOREMOVE);
 }
 
 // Text is drawn by GDI on black and every non-black pixel is copied to the screen, so smoothed

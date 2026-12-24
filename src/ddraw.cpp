@@ -200,6 +200,7 @@ struct Surface : IDirectDrawSurface4 {
         g_pending = true;
         frameLimit();
         presentIfPending();
+        stayResponsive();
         return DD_OK;
     }
     H M GetBltStatus(DWORD) { return DD_OK; }
