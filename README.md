@@ -135,25 +135,13 @@ Press **Alt+Enter** at any time to switch to a window and back.
   `mw3wrap.log` says which game was recognised and whether widescreen is on.
 - **Pirate's Moon asks for DirectX 7:** you do not need to install it. Check that the newest `ddraw.dll` from this
   repository is in the Pirate's Moon folder.
-- **Zoom looks wrong, or Instant Action gets stuck:** see [Known issues](#known-issues).
+- **Instant Action gets stuck:** see [Known issues](#known-issues).
 - **Anything else:** open an issue, say what you were doing, and attach `mw3wrap.log`. Copy the log before you
   start the game again, because it is overwritten each time.
 
 ## Known issues
 
-Both were seen in MechWarrior 3 and are not fixed yet. Pirate's Moon has not been checked for them.
-
-### Zooming can disturb the picture outside the zoom circle
-
-- **What happens:** while zoomed in with **Z**, the area outside the zoom circle is sometimes affected too. 3D objects
-  in the distance shift and grow outwards.
-- **When:** sometimes, in missions. Seen with `DisplayMode=windowed` and `WindowSize=1280x720`; other modes and sizes
-  have not been checked.
-- **Cause:** not known. The game draws the zoom as a second, square 3D view and hides its corners to make a circle. One
-  possibility is that the corners are not hidden correctly.
-- **Workaround:** none known.
-- **Helpful in a report:** a screenshot while it happens, your `mw3wrap.ini`, and whether it also happens in
-  `borderless` or with `Widescreen=0`.
+Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for it.
 
 ### Instant Action can get stuck after pressing Accept
 

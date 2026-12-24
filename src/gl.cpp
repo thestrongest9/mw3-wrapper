@@ -476,7 +476,7 @@ void glFlushBatch() {
     if (s_batch.empty()) return;
     const GlState& s = s_bs;
     bindTarget(s_brt);
-    glDisable(GL_SCISSOR_TEST);
+    scissor(s_brt, IsRectEmpty(&s.clip) ? nullptr : &s.clip);
     glUseProgram(s_prog);
     glUniform2f(U.size, (float)s_brt.w, (float)s_brt.h);
     glUniform1i(U.hasTex, s.texture != 0);

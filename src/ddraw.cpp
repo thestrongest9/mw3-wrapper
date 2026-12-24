@@ -396,9 +396,11 @@ static void clearRects(DWORD n, LPD3DRECT r, DWORD f, DWORD color, float z) {
 
 struct Viewport : Ref<IDirect3DViewport3> {
     D3DVIEWPORT2 v2 = {}; D3DVIEWPORT v1 = {};
+    RECT area = {};
+    void setArea(DWORD x, DWORD y, DWORD w, DWORD h) { area = { LONG(x), LONG(y), LONG(x + w), LONG(y + h) }; }
     H M Initialize(LPDIRECT3D) { return DD_OK; }
     H M GetViewport(LPD3DVIEWPORT p) { *p = v1; return DD_OK; }
-    H M SetViewport(LPD3DVIEWPORT p) { v1 = *p; return DD_OK; }
+    H M SetViewport(LPD3DVIEWPORT p) { v1 = *p; setArea(p->dwX, p->dwY, p->dwWidth, p->dwHeight); return DD_OK; }
     H M TransformVertices(DWORD, LPD3DTRANSFORMDATA, DWORD, LPDWORD) STUB("TransformVertices")
     H M LightElements(DWORD, LPD3DLIGHTDATA) STUB("LightElements")
     H M SetBackground(D3DMATERIALHANDLE) { return DD_OK; }
@@ -410,7 +412,7 @@ struct Viewport : Ref<IDirect3DViewport3> {
     H M DeleteLight(LPDIRECT3DLIGHT) { return DD_OK; }
     H M NextLight(LPDIRECT3DLIGHT, LPDIRECT3DLIGHT*, DWORD) STUB("NextLight")
     H M GetViewport2(LPD3DVIEWPORT2 p) { *p = v2; return DD_OK; }
-    H M SetViewport2(LPD3DVIEWPORT2 p) { v2 = *p; return DD_OK; }
+    H M SetViewport2(LPD3DVIEWPORT2 p) { v2 = *p; setArea(p->dwX, p->dwY, p->dwWidth, p->dwHeight); return DD_OK; }
     H M SetBackgroundDepth2(LPDIRECTDRAWSURFACE4) STUB("SetBackgroundDepth2")
     H M GetBackgroundDepth2(LPDIRECTDRAWSURFACE4*, LPBOOL) STUB("GetBackgroundDepth2")
     H M Clear2(DWORD n, LPD3DRECT r, DWORD f, D3DCOLOR c, D3DVALUE z, DWORD) { clearRects(n, r, f, c, z); return DD_OK; }
@@ -523,6 +525,15 @@ struct Device : Ref<IDirect3DDevice3> {
         }
         return true;
     }
+    // Direct3D cuts everything at the edges of the viewport. Pirate's Moon relies on that for its zoom: it
+    // draws whole strips of the enlarged scene that reach far outside the zoom's circle.
+    RECT clipArea() const {
+        if (!vp) return {};
+        const RECT& a = static_cast<Viewport*>(vp)->area;
+        // The game counts its last row and column differently here and there: near the edge means at the edge.
+        bool all = a.left <= 1 && a.top <= 1 && a.right >= target->w - 1 && a.bottom >= target->h - 1;
+        return all ? RECT{} : a;
+    }
     H M DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID v, DWORD n, DWORD) {
         if (!target->gpu()) return DD_OK;
         if (fvf != D3DFVF_TLVERTEX || uvSet) {
@@ -530,6 +541,7 @@ struct Device : Ref<IDirect3DDevice3> {
             v = conv.data();
         }
         st.texture = tex ? tex->s->glTexture() : 0;
+        st.clip = clipArea();
         glDraw(target->rt, st, type, (const TLVert*)v, n);
         target->cpuValid = false;
         return DD_OK;

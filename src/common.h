@@ -97,6 +97,7 @@ struct GlState {
     int fog = 0; uint32_t fogColor = 0;
     int specular = 0;
     int alphaTest = 0, alphaFunc = D3DCMP_ALWAYS, alphaRef = 0;
+    RECT clip = {};                // draw only inside this, empty = everywhere
 };
 
 bool glReady();
