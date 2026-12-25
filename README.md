@@ -158,7 +158,7 @@ Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for 
 
 | Works | Not tested yet |
 | --- | --- |
-| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off, music from WAV files, the launcher. MechWarrior 3: the intro video | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, campaign and briefing videos, music formats other than WAV, campaign, multiplayer, joysticks, changing the resolution in the game's options |
+| Both games: menus, Instant Action, mouse, keyboard, widescreen at 3440x1440, borderless, windowed, Alt+Tab, Windows HDR on and off, music from WAV files, the launcher. MechWarrior 3: the intro video, changing the resolution in the game's options | `DisplayMode=fullscreen`, more than one monitor, other widescreen shapes, campaign and briefing videos, music formats other than WAV, campaign, multiplayer, joysticks, the games' software renderer (the wrapper is made for the 3D card mode and only accepts 16-bit color) |
 
 ## Building from source
 
