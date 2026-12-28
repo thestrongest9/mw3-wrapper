@@ -254,29 +254,44 @@ static void fixHudLines() {
     wlog("HUD lines may use the whole picture");
 }
 
-// Mechs slide on slopes of more than about 30 degrees. The game adds three of the four pushes that make them
+// Mechs slide on slopes of more than about 30 degrees. The games add three of the four pushes that make them
 // slide once per frame, whatever the frame time, so at 60 fps they were twice as strong as at 30. Their sizes are
 // plain numbers that only the ground code uses: set them from the frame time just before it runs.
+struct Slopes {
+    DWORD call, step;               // the only call to the ground code, and that code
+    DWORD tilt, edge, side;         // pushes per frame: foot tilted too far, toe or heel over an edge, one foot much higher
+    DWORD steep, steepness, drop;   // steep ground (the game scales this push itself), how steep that is, how deep an edge is
+    float edgePush, steepPush, steepNormal, dropDepth; // the game's own values; tilt is 0.8 and side -1 in both
+};
+static const Slopes kSlopes[] = { // in the order of kGames
+    { 0x4162E7, 0x4765B0, 0x5E58F0, 0x5E5910, 0x5E58C0, 0x5E58B4, 0x5E58B0, 0x5E5914, 1.0f, 30.0f, 0.85f, 3.0f },
+    { 0x416D9D, 0x477F90, 0x607A00, 0x607A20, 0x6079D0, 0x6079C4, 0x6079C0, 0x607A24, 0.5f, 20.0f, 0.84f, 3.5f },
+};
+static const Slopes* s_slopes;
+static float s_edgePush;
+static float& number(DWORD at) { return *(float*)at; }
 static bool __fastcall groundStep(void* self, int, float dt) {
     float k = dt * 30; // as strong as they were at 30 fps: the ground code itself uses 0.0333 s as its shortest step
-    *(float*)0x5E58F0 = 0.8f * k;                              // foot tilted too far
-    *(float*)0x5E5910 = (cfg.gentleSlopes ? 0.5f : 1.0f) * k;  // toe or heel over an edge
-    *(float*)0x5E58C0 = -1.0f * k;                             // one foot much higher than the other
-    return ((bool(__fastcall*)(void*, int, float))0x4765B0)(self, 0, dt);
+    number(s_slopes->tilt) = 0.8f * k;
+    number(s_slopes->edge) = s_edgePush * k;
+    number(s_slopes->side) = -1.0f * k;
+    return ((bool(__fastcall*)(void*, int, float))s_slopes->step)(self, 0, dt);
 }
 static void fixSlopes() {
-    if (g != &kGames[0]) return;
-    if (!callsTo(0x4162E7, 0x4765B0) || *(float*)0x5E58F0 != 0.8f || *(float*)0x5E5910 != 1.0f ||
-        *(float*)0x5E58C0 != -1.0f || *(float*)0x5E58B4 != 30.0f || *(float*)0x5E58B0 != 0.85f || *(float*)0x5E5914 != 3.0f) {
+    const Slopes &s = kSlopes[g - kGames], &gentle = kSlopes[1];
+    if (!callsTo(s.call, s.step) || number(s.tilt) != 0.8f || number(s.edge) != s.edgePush || number(s.side) != -1.0f ||
+        number(s.steep) != s.steepPush || number(s.steepness) != s.steepNormal || number(s.drop) != s.dropDepth) {
         wlog("unexpected code in the game: slopes are unchanged");
         return;
     }
-    redirectCall(0x4162E7, (void*)groundStep);
-    if (cfg.gentleSlopes) { // the strengths of Pirate's Moon
-        *(float*)0x5E58B4 = 20.0f; // steep ground; the game scales this one by the frame time itself
-        *(float*)0x5E58B0 = 0.84f; // how steep that is
-        *(float*)0x5E5914 = 3.5f;  // how deep an edge is
+    s_slopes = &s;
+    s_edgePush = cfg.gentleSlopes ? gentle.edgePush : s.edgePush;
+    if (cfg.gentleSlopes) { // MechWarrior 3 with the strengths of Pirate's Moon, which are its normal ones there
+        number(s.steep) = gentle.steepPush;
+        number(s.steepness) = gentle.steepNormal;
+        number(s.drop) = gentle.dropDepth;
     }
+    redirectCall(s.call, (void*)groundStep);
     wlog("slopes follow the frame time%s", cfg.gentleSlopes ? ", gentle" : "");
 }
 

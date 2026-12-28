@@ -8,7 +8,7 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - draws the graphics with OpenGL, at your monitor's resolution
 - fixes the game clock, which breaks the physics on modern PCs
 - limits the frame rate to 60 fps
-- keeps mechs from sliding too fast on steep slopes because of the higher frame rate (MechWarrior 3)
+- keeps mechs from sliding too fast on steep slopes because of the higher frame rate
 - maps the mouse correctly to the game's screen
 - shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
 - runs borderless, fullscreen or in a window, and makes Alt+Tab work
@@ -179,9 +179,9 @@ Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for 
 - **Clock:** the game keeps `GetTickCount()*0.001` in a 32-bit float, so its time step gets coarser the longer
   Windows has been running (0.125 s after about 12 days). The wrapper counts from the start of the game
   instead, with a precise timer.
-- **Slopes:** MechWarrior 3 pushes mechs down steep slopes partly by a fixed amount per frame, so more frames meant a
-  harder push. The wrapper sets that amount from the frame time, as strong as it was at 30 fps: the game's own ground
-  code has 1/30 second built in. Pirate's Moon works the same way with lower strengths, and is not changed.
+- **Slopes:** the games push mechs down steep slopes partly by a fixed amount per frame, so more frames meant a harder
+  push. The wrapper sets that amount from the frame time, as strong as it was at 30 fps: the games' own ground code has
+  1/30 second built in.
 - **Launcher:** the wrapper takes over the program's first instruction in memory, shows the launcher, and then lets the
   game start normally.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
