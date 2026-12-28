@@ -254,6 +254,32 @@ static void fixHudLines() {
     wlog("HUD lines may use the whole picture");
 }
 
+// Mechs slide on slopes of more than about 30 degrees. The game adds three of the four pushes that make them
+// slide once per frame, whatever the frame time, so at 60 fps they were twice as strong as at 30. Their sizes are
+// plain numbers that only the ground code uses: set them from the frame time just before it runs.
+static bool __fastcall groundStep(void* self, int, float dt) {
+    float k = dt * 30; // as strong as they were at 30 fps: the ground code itself uses 0.0333 s as its shortest step
+    *(float*)0x5E58F0 = 0.8f * k;                              // foot tilted too far
+    *(float*)0x5E5910 = (cfg.gentleSlopes ? 0.5f : 1.0f) * k;  // toe or heel over an edge
+    *(float*)0x5E58C0 = -1.0f * k;                             // one foot much higher than the other
+    return ((bool(__fastcall*)(void*, int, float))0x4765B0)(self, 0, dt);
+}
+static void fixSlopes() {
+    if (g != &kGames[0]) return;
+    if (!callsTo(0x4162E7, 0x4765B0) || *(float*)0x5E58F0 != 0.8f || *(float*)0x5E5910 != 1.0f ||
+        *(float*)0x5E58C0 != -1.0f || *(float*)0x5E58B4 != 30.0f || *(float*)0x5E58B0 != 0.85f || *(float*)0x5E5914 != 3.0f) {
+        wlog("unexpected code in the game: slopes are unchanged");
+        return;
+    }
+    redirectCall(0x4162E7, (void*)groundStep);
+    if (cfg.gentleSlopes) { // the strengths of Pirate's Moon
+        *(float*)0x5E58B4 = 20.0f; // steep ground; the game scales this one by the frame time itself
+        *(float*)0x5E58B0 = 0.84f; // how steep that is
+        *(float*)0x5E5914 = 3.5f;  // how deep an edge is
+    }
+    wlog("slopes follow the frame time%s", cfg.gentleSlopes ? ", gentle" : "");
+}
+
 void findGame() {
     BYTE* exe = (BYTE*)GetModuleHandleA(nullptr);
     auto nt = (IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew);
@@ -271,6 +297,7 @@ void patchGame() {
     redirectCall(g->optionsCall, c ? (void*)optionsModeC : (void*)optionsMode);
     raiseMovieVolume();
     fixHudLines();
+    fixSlopes();
     bool room = growPictureBuffer(1600 * 1200 * 2);
     if (!cfg.widescreen) return;
 

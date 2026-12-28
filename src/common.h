@@ -22,6 +22,7 @@ struct Config {
     int mipmaps = 1;
     int anisotropy = 8;
     int fixClock = 1;
+    int gentleSlopes = 0;     // MechWarrior 3: mechs slide less on steep ground, as in Pirate's Moon
     int confineMouse = 1;
     int shotSeconds = 0;      // debug: dump the front buffer every N seconds
     int music = 1;            // play CD music from the "music" folder, if there is one

@@ -527,6 +527,7 @@ static void loadConfig() {
     cfg.mipmaps = geti("Mipmaps", cfg.mipmaps);
     cfg.anisotropy = geti("Anisotropy", cfg.anisotropy);
     cfg.fixClock = geti("FixClock", cfg.fixClock);
+    cfg.gentleSlopes = geti("GentleSlopes", cfg.gentleSlopes);
     cfg.confineMouse = geti("ConfineMouse", cfg.confineMouse);
     cfg.shotSeconds = geti("DebugShotSeconds", cfg.shotSeconds);
     cfg.music = geti("Music", cfg.music);
