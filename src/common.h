@@ -46,6 +46,7 @@ void wlog(const char* fmt, ...);
 void installHooks();
 double nowSeconds();
 void frameLimit();
+void fireTick(double now);  // game.cpp: once per picture, paces volleys and turrets
 void stayResponsive();
 
 // ---- window handling (hooks.cpp) -----------------------------------------------------

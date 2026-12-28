@@ -9,6 +9,11 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - fixes the game clock, which breaks the physics on modern PCs
 - limits the frame rate to 60 fps
 - keeps mechs from sliding too fast on steep slopes because of the higher frame rate
+- keeps distant mechs from being flung away on steep slopes, a bug in the original games (tentative: not confirmed in play yet)
+- keeps volleys and turrets at their original pace despite the higher frame rate (confirmed in MechWarrior 3; not yet
+  checked in Pirate's Moon)
+- keeps the sensors and steering of computer pilots (enemies and lancemates) at their original pace too (tentative: not
+  confirmed in play yet)
 - maps the mouse correctly to the game's screen
 - shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
 - runs borderless, fullscreen or in a window, and makes Alt+Tab work
@@ -147,18 +152,40 @@ Press **Alt+Enter** at any time to switch to a window and back.
 
 ## Known issues
 
-Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for it.
+Not fixed yet. Entries marked "Potential" were found in the code and have not been seen in play.
 
 ### Instant Action can get stuck after pressing Accept
 
 - **What happens:** after you choose your mech and press **Accept**, the mission sometimes never loads and the game stays
   on that screen.
-- **When:** sometimes. The same steps usually work on another try, and no setting is known to trigger it.
+- **When:** sometimes, seen in MechWarrior 3; Pirate's Moon has not been checked. The same steps usually work on another try, and no setting is known to trigger it.
 - **Cause:** not known. The game loads missions in a second thread while the main one waits for it, so that thread may
   be stopping or never finishing.
 - **Workaround:** close the game with Task Manager and start it again.
 - **Helpful in a report:** `mw3wrap.log`, copied before you start the game again, the map and mech you chose, and
   whether it was the first mission since starting the game.
+
+### Potential: ground or structures collapsing too fast (Pirate's Moon)
+
+Found in the game's code, not seen in play.
+
+- **What could happen:** something that gives way under a mech's weight may do so about twice as fast at 60 fps as at 30.
+- **Not known:** whether any map uses this, and what exactly gives way.
+- **If you see it:** note the mission and the place, and try `MaxFPS=30` in `mw3wrap.ini` to compare.
+
+## Fixed issues
+
+Behaviour that changed with the frame rate, and one bug of the original games. If one of these still looks wrong, please
+report it with the mission and `mw3wrap.log`.
+
+| Issue | MechWarrior 3 | Pirate's Moon |
+| --- | --- | --- |
+| Missiles arriving in a stream without a pause, for example from the two launching platforms in Operation 1, Mission 2 | Fixed, confirmed in play | Fixed, not yet checked in play |
+| Mechs sliding too fast on steep slopes | Fixed, confirmed in play | Fixed, confirmed in play |
+| Distant mechs being flung away on steep slopes (original bug) | Tentative | Tentative |
+| Enemies and lancemates updating their sensors too often, and walking straight on for too short a time when about to overrun a target | Tentative | Tentative |
+
+"Tentative" means the fix is in, but its effect has not been confirmed in play.
 
 ## What has been tested
 
@@ -182,6 +209,14 @@ Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for 
 - **Slopes:** the games push mechs down steep slopes partly by a fixed amount per frame, so more frames meant a harder
   push. The wrapper sets that amount from the frame time, as strong as it was at 30 fps: the games' own ground code has
   1/30 second built in.
+- **Far mechs on slopes (tentative, not confirmed in play yet):** for mechs more than 800 units away, the games triple the whole sliding speed in every frame on
+  steep ground, so it could grow without limit. The wrapper triples only the part that the frame added.
+- **Volleys and turrets (confirmed in MechWarrior 3; not yet checked in Pirate's Moon):** the games launch the shots of a volley one per frame, and
+  in MechWarrior 3 each turret can fire only in its own turn, one turret per frame. The wrapper does both 30 times per second.
+  Reload times are not touched.
+- **Computer pilots (tentative, not confirmed in play yet):** mechs take turns updating their sensors, one per frame, and a
+  pilot who is about to overrun his target walks straight on for 8 frames. Both now count 30 frames per second. What the
+  pilots decide is not touched.
 - **Launcher:** the wrapper takes over the program's first instruction in memory, shows the launcher, and then lets the
   game start normally.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
@@ -206,7 +241,7 @@ Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for 
 | `src/ddraw.cpp` | DirectDraw and Direct3D objects the game talks to |
 | `src/gl.cpp` | OpenGL renderer |
 | `src/hooks.cpp` | Startup, settings, clock, frame cap, window, mouse, input, fonts |
-| `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; slopes; video volume |
+| `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; slopes; pace of volleys, turrets and computer pilots; video volume |
 | `src/music.cpp` | Plays the CD music from files |
 | `src/launcher.cpp`, `src/launcher.h` | The launcher window |
 | `src/launcher.ico`, `src/launcher.rc` | The launcher's icon, built into the DLL |

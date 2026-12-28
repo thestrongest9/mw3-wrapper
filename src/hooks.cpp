@@ -40,7 +40,12 @@ double nowSeconds() {
 }
 static DWORD WINAPI hkTicks() { return 1000 + DWORD(nowSeconds() * 1000.0); }
 
+static void waitForFrame();
 void frameLimit() {
+    waitForFrame();
+    fireTick(nowSeconds());
+}
+static void waitForFrame() {
     static double next;
     static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2 /*HIGH_RESOLUTION*/, TIMER_ALL_ACCESS);
     if (cfg.maxFps <= 0) return;

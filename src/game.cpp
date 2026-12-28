@@ -262,20 +262,54 @@ struct Slopes {
     DWORD tilt, edge, side;         // pushes per frame: foot tilted too far, toe or heel over an edge, one foot much higher
     DWORD steep, steepness, drop;   // steep ground (the game scales this push itself), how steep that is, how deep an edge is
     float edgePush, steepPush, steepNormal, dropDepth; // the game's own values; tilt is 0.8 and side -1 in both
+    DWORD triple, three, slideAt, slide; // far mechs: code that triples the slide, its 3.0, code that finds the slide, offset in a mech
+    BYTE reg;                       // register that holds the address of the slide in that code: 0 = eax, 7 = edi
 };
 static const Slopes kSlopes[] = { // in the order of kGames
-    { 0x4162E7, 0x4765B0, 0x5E58F0, 0x5E5910, 0x5E58C0, 0x5E58B4, 0x5E58B0, 0x5E5914, 1.0f, 30.0f, 0.85f, 3.0f },
-    { 0x416D9D, 0x477F90, 0x607A00, 0x607A20, 0x6079D0, 0x6079C4, 0x6079C0, 0x607A24, 0.5f, 20.0f, 0.84f, 3.5f },
+    { 0x4162E7, 0x4765B0, 0x5E58F0, 0x5E5910, 0x5E58C0, 0x5E58B4, 0x5E58B0, 0x5E5914, 1.0f, 30.0f, 0.85f, 3.0f,
+      0x476D8D, 0x5C375C, 0x476AE0, 0x5A0, 0 },
+    { 0x416D9D, 0x477F90, 0x607A00, 0x607A20, 0x6079D0, 0x6079C4, 0x6079C0, 0x607A24, 0.5f, 20.0f, 0.84f, 3.5f,
+      0x4786CF, 0x5DFD14, 0x47840E, 0x5C4, 7 },
 };
 static const Slopes* s_slopes;
 static float s_edgePush;
 static float& number(DWORD at) { return *(float*)at; }
+static float s_slideBefore[3];
 static bool __fastcall groundStep(void* self, int, float dt) {
+    memcpy(s_slideBefore, *(BYTE**)self + s_slopes->slide, sizeof s_slideBefore);
     float k = dt * 30; // as strong as they were at 30 fps: the ground code itself uses 0.0333 s as its shortest step
     number(s_slopes->tilt) = 0.8f * k;
     number(s_slopes->edge) = s_edgePush * k;
     number(s_slopes->side) = -1.0f * k;
     return ((bool(__fastcall*)(void*, int, float))s_slopes->step)(self, 0, dt);
+}
+// Mechs more than 800 units away feel the ground with one point instead of seven. To make up for that the games
+// triple the slide, but the whole of it and in every frame, so it grew explosively (3, 9, 27...) and could throw
+// the mech hundreds of units. Triple only what this frame added.
+static void __stdcall tripleNewSlide(float* slide) {
+    static bool told;
+    if (!told) { told = true; wlog("a far mech slips on steep ground"); }
+    for (int i = 0; i < 3; i++) slide[i] = s_slideBefore[i] + 3 * (slide[i] - s_slideBefore[i]);
+}
+static void fixFarSlide(const Slopes& s) {
+    BYTE old[34], *p = old;
+    for (BYTE at = 0; at < 12; at += 4) { // fld [reg+at]; fmul [three]; fstp [reg+at]
+        BYTE mod = at ? 0x40 : 0;
+        *p++ = 0xD9; *p++ = mod | s.reg; if (at) *p++ = at;
+        *p++ = 0xD8; *p++ = 0x0D; memcpy(p, &s.three, 4); p += 4;
+        *p++ = 0xD9; *p++ = mod | 0x18 | s.reg; if (at) *p++ = at;
+    }
+    DWORD find = *(DWORD*)(s.slideAt + 2); // "lea eax, [ecx+slide]" or "add ecx, slide"
+    if (memcmp((void*)s.triple, old, sizeof old) || find != s.slide) {
+        wlog("unexpected code in the game: far mechs are unchanged");
+        return;
+    }
+    // pushad; push reg; call tripleNewSlide; popad; jmp to the end of the old code
+    BYTE code[] = { 0x60, BYTE(0x50 | s.reg), 0xE8, 0, 0, 0, 0, 0x61, 0xEB, 0x18 };
+    DWORD rel = (DWORD)tripleNewSlide - (s.triple + 7);
+    memcpy(code + 3, &rel, 4);
+    write(s.triple, code, sizeof code);
+    wlog("far mechs no longer speed up explosively on slopes");
 }
 static void fixSlopes() {
     const Slopes &s = kSlopes[g - kGames], &gentle = kSlopes[1];
@@ -293,6 +327,96 @@ static void fixSlopes() {
     }
     redirectCall(s.call, (void*)groundStep);
     wlog("slopes follow the frame time%s", cfg.gentleSlopes ? ", gentle" : "");
+    fixFarSlide(s);
+}
+
+// The games launch the shots of a volley one per frame, and MechWarrior 3 lets each turret look for a target and
+// fire only in its own turn, one turret per frame. At 60 fps volleys were twice as dense as at 30 and turrets got
+// more shots into a burst. Do both at 30 per second. Below 30 fps nothing changes: one per frame.
+static BYTE s_shotNow = 1;      // is this one of the 30 frames per second in which such things happen?
+static DWORD s_turn;            // counts them; takes the place of the frame number where turrets and mechs take turns
+void fireTick(double now) {
+    static double last, before;
+    const double step = 1.0 / 30;
+    double frame = now - before;
+    before = now;
+    s_shotNow = now - last + frame / 4 >= step; // the quarter frame: do not miss a turn because a frame came slightly early
+    if (!s_shotNow) return;
+    s_turn++;
+    last += step;
+    if (now - last > step) last = now; // slower than 30 fps
+}
+struct Fire {
+    DWORD volley, skip;             // "cmp [esi+left], ebx; jbe skip": does the weapon have shots of a volley left?
+    BYTE left;
+    DWORD turn, frameNumber;        // "mov eax, [frameNumber]" where a turret checks for its turn; 0 = not needed
+};
+static const Fire kFire[] = { // in the order of kGames
+    { 0x4B2CDF, 0x4B2D41, 0x68, 0x4A70E6, 0x72F338 },
+    { 0x4B6BC7, 0x4B6C2C, 0x6C, 0, 0 }, // turrets of Pirate's Moon can fire in any frame
+};
+static void fixFire() {
+    const Fire& f = kFire[g - kGames];
+    BYTE old[] = { 0x39, 0x5E, f.left, 0x76, BYTE(f.skip - f.volley - 5) };
+    BYTE* turn = (BYTE*)f.turn;
+    static const BYTE divide[] = { 0x33, 0xD2, 0xF7, 0xF1 }; // xor edx, edx; div ecx (the number of turrets)
+    BYTE* code = (BYTE*)VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!code || memcmp((void*)f.volley, old, sizeof old) ||
+        (turn && (turn[0] != 0xA1 || *(DWORD*)(turn + 1) != f.frameNumber || memcmp(turn + 11, divide, 4)))) {
+        wlog("unexpected code in the game: volleys and turrets are unchanged");
+        return;
+    }
+    // cmp byte [s_shotNow], 0; je no; cmp [esi+left], ebx; jbe no; jmp after the old code; no: jmp skip
+    BYTE stub[] = { 0x80, 0x3D, 0, 0, 0, 0, 0, 0x74, 0x0A, 0x39, 0x5E, f.left, 0x76, 0x05, 0xE9, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0 };
+    DWORD flag = (DWORD)&s_shotNow, yes = f.volley + 5 - (DWORD)(code + 19), no = f.skip - (DWORD)(code + 24);
+    memcpy(stub + 2, &flag, 4);
+    memcpy(stub + 15, &yes, 4);
+    memcpy(stub + 20, &no, 4);
+    memcpy(code, stub, sizeof stub);
+    BYTE jump[5] = { 0xE9 };
+    DWORD rel = (DWORD)code - (f.volley + 5);
+    memcpy(jump + 1, &rel, 4);
+    write(f.volley, jump, sizeof jump);
+    if (turn) {
+        DWORD at = (DWORD)&s_turn;
+        write(f.turn + 1, &at, 4);
+    }
+    wlog("volleys%s follow the time", turn ? " and turrets" : "");
+}
+
+// Two more things computer pilots do per frame, enemies and lancemates alike. Mechs take turns updating their
+// sensors, one per frame; and a pilot who is about to overrun his target walks straight on for 8 frames.
+struct Pilots {
+    DWORD sensors, frameNumber;     // "mov eax, [frameNumber]" where the sensors check whose turn it is
+    DWORD straight[2];              // "dec word [esi+2Ch]; fstp [esi+20h]": one of the 8 frames is over
+};
+static const Pilots kPilots[] = { // in the order of kGames
+    { 0x4E6493, 0x72F338, { 0x4CC783, 0x4CC795 } },
+    { 0x4F8283, 0x8C4B60, { 0x4D803D, 0x4D804F } },
+};
+static void fixPilots() {
+    const Pilots& p = kPilots[g - kGames];
+    static const BYTE old[] = { 0x66, 0xFF, 0x4E, 0x2C, 0xD9, 0x5E, 0x20 };
+    BYTE* sensors = (BYTE*)p.sensors;
+    // cmp byte [s_shotNow], 0; je +4; dec word [esi+2Ch]; fstp [esi+20h]; ret
+    BYTE stub[] = { 0x80, 0x3D, 0, 0, 0, 0, 0, 0x74, 0x04, 0x66, 0xFF, 0x4E, 0x2C, 0xD9, 0x5E, 0x20, 0xC3 };
+    BYTE* code = (BYTE*)VirtualAlloc(nullptr, sizeof stub, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!code || sensors[0] != 0xA1 || *(DWORD*)(sensors + 1) != p.frameNumber ||
+        memcmp((void*)p.straight[0], old, sizeof old) || memcmp((void*)p.straight[1], old, sizeof old)) {
+        wlog("unexpected code in the game: computer pilots are unchanged");
+        return;
+    }
+    DWORD flag = (DWORD)&s_shotNow, turn = (DWORD)&s_turn;
+    memcpy(stub + 2, &flag, 4);
+    memcpy(code, stub, sizeof stub);
+    for (DWORD at : p.straight) {
+        BYTE call[sizeof old] = { 0xE8, 0, 0, 0, 0, 0x66, 0x90 }; // call the stub; 2-byte nop
+        DWORD rel = (DWORD)code - (at + 5);
+        memcpy(call + 1, &rel, 4);
+        write(at, call, sizeof call);
+    }
+    write(p.sensors + 1, &turn, 4);
+    wlog("sensors and steering of computer pilots follow the time");
 }
 
 void findGame() {
@@ -313,6 +437,8 @@ void patchGame() {
     raiseMovieVolume();
     fixHudLines();
     fixSlopes();
+    fixFire();
+    fixPilots();
     bool room = growPictureBuffer(1600 * 1200 * 2);
     if (!cfg.widescreen) return;
 
