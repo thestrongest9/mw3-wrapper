@@ -154,16 +154,17 @@ Press **Alt+Enter** at any time to switch to a window and back.
 
 ## Known issues
 
-Not fixed yet. Entries marked "Potential" were found in the code and have not been seen in play.
+Not confirmed as fixed. Entries marked "Potential" were found in the code and have not been seen in play.
 
-### Instant Action can get stuck after pressing Accept
+### Rare: Instant Action getting stuck after pressing Accept
 
-- **What happens:** after you choose your mech and press **Accept**, the mission sometimes never loads and the game stays
-  on that screen.
-- **When:** sometimes, seen in MechWarrior 3; Pirate's Moon has not been checked. The same steps usually work on another try, and no setting is known to trigger it.
+- **What happened:** after choosing a mech and pressing **Accept**, the mission never loaded and the game stayed on that
+  screen.
+- **How often:** rarely, about twice during development, in MechWarrior 3. The same steps worked on another try.
+- **Status:** unclear. A later change may have fixed it, or it may not be a problem with the wrapper at all.
 - **Cause:** not known. The game loads missions in a second thread while the main one waits for it, so that thread may
   be stopping or never finishing.
-- **Workaround:** close the game with Task Manager and start it again.
+- **If it happens:** close the game with Task Manager and start it again.
 - **Helpful in a report:** `mw3wrap.log`, copied before you start the game again, the map and mech you chose, and
   whether it was the first mission since starting the game.
 
