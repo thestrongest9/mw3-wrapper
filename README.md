@@ -1,3 +1,5 @@
+<img src="logo.png" alt="mw3-wrapper logo" width="128">
+
 # MechWarrior 3 wrapper for Windows 11
 
 Makes the original MechWarrior 3 (1999) and its expansion, Pirate's Moon, playable on Windows 11. It is a single
@@ -13,6 +15,8 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - opens a launcher with display options, which also finds and adds missing music and videos
 
 No game files, music or videos are included. You need your own copy of each game.
+
+This is an unofficial fan project. It is not affiliated with or endorsed by the owners of MechWarrior.
 
 > **Game versions used:** the wrapper was developed and tested on
 >
@@ -200,9 +204,11 @@ Seen in MechWarrior 3 and not fixed yet. Pirate's Moon has not been checked for 
 | `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; video volume |
 | `src/music.cpp` | Plays the CD music from files |
 | `src/launcher.cpp`, `src/launcher.h` | The launcher window |
+| `src/launcher.ico`, `src/launcher.rc` | The launcher's icon, built into the DLL |
 | `src/import.cpp` | Finds music and videos and copies them from folders and disc images |
 | `src/ddraw.def` | Names the DLL exports |
 | `test/smoke.cpp` | Pixel test for the DLL (written, but not run successfully yet) |
+| `logo.png` | The logo. Original work, made without any game files |
 | `build.bat` | Builds `build/ddraw.dll` |
 | `mw3wrap.ini` | Default settings |
 | `extract-music.ps1` | Copies the music tracks out of your own disc image |

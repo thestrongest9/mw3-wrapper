@@ -16,6 +16,7 @@ static const COLORREF GOOD = RGB(16, 124, 16), BAD = RGB(176, 72, 0), GREY = RGB
 
 static HWND s_wnd, s_bar;
 static HFONT s_font, s_big;
+static HICON s_logo;
 static int s_dpi = 96;
 static bool s_play, s_done, s_movies, s_closing;
 static std::wstring s_game;
@@ -214,10 +215,11 @@ static void finished(Job* j) {
 
 // ---- window ----
 static int build() { // returns the height
-    const int X = 20, W = 560, L = 150;
+    const int X = 20, W = 560, L = 150, T = X + 60; // T: the title, beside the logo
     wchar_t t[160];
-    add(L"STATIC", gameName() ? gameName() : L"MechWarrior 3", SS_NOPREFIX, X, 14, W, 32, -1, s_big);
-    add(L"STATIC", gameName() ? L"Windows 11 wrapper. These settings are saved for next time." : L"This version of the game is not known to the wrapper, so widescreen is not available.", SS_NOPREFIX, X, 48, W, 20);
+    SendMessageW(add(L"STATIC", L"", SS_ICON | SS_REALSIZEIMAGE, X, 18, 48, 48), STM_SETICON, (WPARAM)s_logo, 0);
+    add(L"STATIC", gameName() ? gameName() : L"MechWarrior 3", SS_NOPREFIX, T, 14, W + X - T, 32, -1, s_big);
+    add(L"STATIC", gameName() ? L"Windows 11 wrapper. These settings are saved for next time." : L"This version of the game is not known to the wrapper, so widescreen is not available.", SS_NOPREFIX, T, 48, W + X - T, 20);
 
     int y = 80;
     add(L"BUTTON", L"Display", BS_GROUPBOX, X, y, W, 192);
@@ -331,9 +333,9 @@ bool showLauncher() {
     WNDCLASSEXW wc = { sizeof wc };
     wc.lpfnWndProc = proc; wc.hInstance = g_self; wc.lpszClassName = L"MW3WrapLauncher";
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)); wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    ExtractIconExW(exe, 0, &wc.hIcon, &wc.hIconSm, 1);
+    auto icon = [](int size) { return (HICON)LoadImageW(g_self, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, 0); };
+    wc.hIcon = icon(GetSystemMetrics(SM_CXICON)); wc.hIconSm = icon(GetSystemMetrics(SM_CXSMICON));
+    s_logo = icon(S(48));
     RegisterClassExW(&wc);
     const DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     s_wnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, (std::wstring(gameName() ? gameName() : L"MechWarrior 3") + L" launcher").c_str(), style,
@@ -360,6 +362,7 @@ bool showLauncher() {
     } else s_play = true; // better to play with the saved settings than not at all
     UnregisterClassW(wc.lpszClassName, g_self);
     DeleteObject(s_font); DeleteObject(s_big);
+    for (HICON i : { wc.hIcon, wc.hIconSm, s_logo }) if (i) DestroyIcon(i);
     if (SUCCEEDED(com)) CoUninitialize();
     if (active) DeactivateActCtx(0, cookie);
     if (ctx != INVALID_HANDLE_VALUE) ReleaseActCtx(ctx);
