@@ -101,7 +101,7 @@ The launcher changes the most useful settings. For the rest, edit `mw3wrap.ini` 
 | `MaxFPS` | `60` | Frame rate limit. Higher values are untested and may upset the physics. `0` = no limit |
 | `FixClock` | `1` | Uses the corrected game clock. Leave this on |
 | `VSync` | `0` | `1` = sync to the monitor |
-| `RenderScale` | `0` | 3D detail. `0` = match the monitor, `1` = original, up to `8` |
+| `RenderScale` | `0` | 3D detail. `0` = automatic: missions are drawn at up to twice the size they are shown at and shrunk, which calms shimmering textures. `1` = original, up to `8` |
 | `DisplayMode` | `borderless` | `borderless`, `fullscreen` or `windowed`, see below |
 | `WindowSize` | `auto` | Size of the picture in windowed mode, such as `1280x720`. `auto` = two thirds of the screen |
 | `Widescreen` | `1` | `1` = missions fill a wide monitor and show more at the sides, `0` = always 4:3 |

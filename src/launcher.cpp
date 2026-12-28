@@ -242,7 +242,7 @@ static int build() { // returns the height
     }
     SendMessageW(c, CB_SETCURSEL, cfg.widescreen ? pick : 1, 0);
     c = row(L"3D detail", ID_DETAIL);
-    for (auto s : { L"Automatic: sharp at this size (recommended)", L"Original 1999 resolution", L"2x original", L"3x original", L"4x original" }) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)s);
+    for (auto s : { L"Automatic (recommended)", L"Original 1999 resolution", L"2x original", L"3x original", L"4x original" }) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)s);
     if (cfg.renderScale > 4) { swprintf_s(t, L"%dx original", cfg.renderScale); SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)t); }
     SendMessageW(c, CB_SETCURSEL, cfg.renderScale > 4 ? 5 : cfg.renderScale < 0 ? 0 : cfg.renderScale, 0);
     add(L"BUTTON", L"Stretch the 4:3 menus and videos to fill the screen", BS_AUTOCHECKBOX | WS_TABSTOP, X + L, y, W - L - 14, 22, ID_STRETCH);

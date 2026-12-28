@@ -55,10 +55,10 @@ static HDC s_dc;
 static HWND s_hwnd;
 static DWORD s_thread;
 static bool s_zeroOne;
-static GLuint s_vao, s_vbo, s_prog, s_quadProg, s_emptyVao, s_scratchTex, s_downFbo, s_downTex;
+static GLuint s_vao, s_vbo, s_prog, s_quadProg, s_shrinkProg, s_emptyVao, s_scratchTex, s_downFbo, s_downTex;
 static int s_downW, s_downH;
 static struct { GLint size, zoom, tex, hasTex, cop, aop, fog, fogColor, spec, atest, aref; } U;
-static struct { GLint tex, dst, uv, flip; } Q;
+static struct { GLint tex, dst, uv, flip; } Q, QS; // QS: shrinking
 
 bool glReady() { return s_rc != nullptr; }
 bool glSameThread() { return GetCurrentThreadId() == s_thread; }
@@ -142,10 +142,11 @@ void main() {
     if (uSpec != 0) c.rgb = min(c.rgb + vS.rgb, 1.0);
     if (uFog != 0) c.rgb = mix(uFogColor, c.rgb, vS.a);
     oC = c;
-    // Close up (the cockpit) keep depth as coarse as the 16 bits the game asked for: surfaces lying on
-    // each other then tie and the later one wins, instead of flickering. Farther away finer is better.
+    // The models have surfaces lying almost on each other. Coarse depth makes those tie, so the later one
+    // wins as the game expects; exact depth shows black patches and flicker instead. Close up: the 16 bits
+    // the game asked for. From about 27 m, where those get too coarse: steps of 1 in 1/z, about 0.1 m.
     float z = gl_FragCoord.z;
-    gl_FragDepth = z * 65535.0 >= 2048.0 ? floor(z * 65535.0 + 0.5) / 65535.0 : z;
+    gl_FragDepth = z >= 1.0 / 256.0 ? floor(z * 65535.0 + 0.5) / 65535.0 : z > 0.0 ? 1.0 / floor(1.0 / z + 0.5) : 0.0;
 })";
 static const char* kQuadVS = R"(#version 330 compatibility
 uniform vec4 uDst; uniform vec4 uUV; out vec2 vT;
@@ -157,6 +158,20 @@ void main() {
 static const char* kQuadFS = R"(#version 330 compatibility
 in vec2 vT; uniform sampler2D uTex; out vec4 oC;
 void main() { vec4 t = texture(uTex, vT); if (t.a < 0.5) discard; oC = vec4(t.rgb, 1.0); })";
+
+// For the finished picture when it is larger than the window: the average of everything a pixel covers.
+static const char* kShrinkFS = R"(#version 330 compatibility
+in vec2 vT; uniform sampler2D uTex; out vec4 oC;
+void main() {
+    ivec2 size = textureSize(uTex, 0);
+    vec2 r = vec2(abs(dFdx(vT.x)), abs(dFdy(vT.y))) * vec2(size), a = vT * vec2(size) - r * 0.5, b = a + r;
+    vec3 sum = vec3(0.0); float all = 0.0;
+    for (int y = int(floor(a.y)); float(y) < b.y; y++) for (int x = int(floor(a.x)); float(x) < b.x; x++) {
+        vec2 p = vec2(x, y), k = max(min(b, p + 1.0) - max(a, p), 0.0);
+        sum += texelFetch(uTex, clamp(ivec2(x, y), ivec2(0), size - 1), 0).rgb * (k.x * k.y); all += k.x * k.y;
+    }
+    oC = vec4(sum / all, 1.0);
+})";
 
 static void (APIENTRY* pUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 
@@ -209,6 +224,10 @@ bool glInit(HWND h) {
     glUseProgram(s_quadProg);
     Q = { glGetUniformLocation(s_quadProg, "uTex"), glGetUniformLocation(s_quadProg, "uDst"), glGetUniformLocation(s_quadProg, "uUV"), -1 };
     glUniform1i(Q.tex, 0);
+    s_shrinkProg = link(kQuadVS, kShrinkFS);
+    glUseProgram(s_shrinkProg);
+    QS = { glGetUniformLocation(s_shrinkProg, "uTex"), glGetUniformLocation(s_shrinkProg, "uDst"), glGetUniformLocation(s_shrinkProg, "uUV"), -1 };
+    glUniform1i(QS.tex, 0);
 
     glGenVertexArrays(1, &s_emptyVao);
     glGenVertexArrays(1, &s_vao);
@@ -234,6 +253,8 @@ int glPickScale(int w, int h) {
     int vh = g_win.view.bottom - g_win.view.top, vw = g_win.view.right - g_win.view.left;
     int s = 1;
     while (s < 6 && (h * s < vh || w * s < vw)) s++;
+    // Missions: twice the window, if that is not too much work. Shrinking it calms shimmering textures.
+    if (g_inMission) while (s < 6 && (h * s < vh * 2 || w * s < vw * 2) && w * h * (s + 1) * (s + 1) <= 16000000) s++;
     return s;
 }
 
@@ -339,15 +360,15 @@ static inline uint32_t toRGBA(uint16_t p, PixFmt f) {
     return r | g << 8 | b << 16 | 0xFF000000u;
 }
 
-static void quad(GLuint tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
-    glUseProgram(s_quadProg);
+static void quad(GLuint tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, bool shrink = false) {
+    glUseProgram(shrink ? s_shrinkProg : s_quadProg);
     glBindVertexArray(s_emptyVao);
     glBindTexture(GL_TEXTURE_2D, tex);
     glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glColorMask(1, 1, 1, 1);
-    pUniform4f(Q.dst, x0, y0, x1, y1);
-    pUniform4f(Q.uv, u0, v0, u1, v1);
+    pUniform4f(shrink ? QS.dst : Q.dst, x0, y0, x1, y1);
+    pUniform4f(shrink ? QS.uv : Q.uv, u0, v0, u1, v1);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
@@ -452,7 +473,8 @@ void rtPresent(RenderTarget& rt) {
     const RECT& v = g_win.view;
     glBindTexture(GL_TEXTURE_2D, rt.color);
     texParams(GL_LINEAR, CLAMP_EDGE);
-    quad(rt.color, v.left * 2.f / cw - 1, 1 - v.top * 2.f / ch, v.right * 2.f / cw - 1, 1 - v.bottom * 2.f / ch, 0, 0, 1, 1);
+    quad(rt.color, v.left * 2.f / cw - 1, 1 - v.top * 2.f / ch, v.right * 2.f / cw - 1, 1 - v.bottom * 2.f / ch, 0, 0, 1, 1,
+         rt.w * rt.scale > v.right - v.left || rt.h * rt.scale > v.bottom - v.top);
     SwapBuffers(s_dc);
 }
 
