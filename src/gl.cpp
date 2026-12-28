@@ -142,6 +142,10 @@ void main() {
     if (uSpec != 0) c.rgb = min(c.rgb + vS.rgb, 1.0);
     if (uFog != 0) c.rgb = mix(uFogColor, c.rgb, vS.a);
     oC = c;
+    // Close up (the cockpit) keep depth as coarse as the 16 bits the game asked for: surfaces lying on
+    // each other then tie and the later one wins, instead of flickering. Farther away finer is better.
+    float z = gl_FragCoord.z;
+    gl_FragDepth = z * 65535.0 >= 2048.0 ? floor(z * 65535.0 + 0.5) / 65535.0 : z;
 })";
 static const char* kQuadVS = R"(#version 330 compatibility
 uniform vec4 uDst; uniform vec4 uUV; out vec2 vT;
