@@ -93,9 +93,15 @@ static POINT toClient(POINT p) {
     return { v.left + MulDiv(p.x, v.right - v.left, g_win.logicalW), v.top + MulDiv(p.y, v.bottom - v.top, g_win.logicalH) };
 }
 static bool s_active = true; // our window is the one in use
+// In a window the game has the mouse until the player goes to another program, and gets it back with a click in
+// the picture. In between, Windows shows its own pointer everywhere and the game does not see the mouse.
+static bool s_released;
+static bool s_waitRelease; // the click that gives the mouse back is not meant for the game
+static bool s_inBox;       // one of the game's message boxes is open, see boxMessages()
+static bool gameHasMouse() { return s_active && !s_released && GetForegroundWindow() == g_win.hwnd; }
 static void confine(bool on) {
     // In a window the menus leave the mouse free, so the title bar and other programs stay reachable.
-    if (cfg.displayMode == DM_WINDOWED && !g_inMission) on = false;
+    if (cfg.displayMode == DM_WINDOWED && (!g_inMission || s_released || s_inBox)) on = false;
     if (!on || !cfg.confineMouse || !g_win.hwnd) { ClipCursor(nullptr); return; }
     RECT r = g_win.view;
     MapWindowPoints(g_win.hwnd, nullptr, (POINT*)&r, 2);
@@ -173,6 +179,7 @@ static void placeWindow() {
 static void toggleWindowed() { // Alt+Enter
     static int full = cfg.displayMode == DM_WINDOWED ? DM_BORDERLESS : cfg.displayMode;
     saveWindowRect();
+    s_released = false;
     if (cfg.displayMode == DM_WINDOWED) cfg.displayMode = full;
     else { full = cfg.displayMode; cfg.displayMode = DM_WINDOWED; }
     placeWindow();
@@ -197,6 +204,7 @@ static void addTaskbarButton() {
 static void activated(bool on) {
     if (on == s_active) { confine(on); return; }
     s_active = on;
+    s_released = cfg.displayMode == DM_WINDOWED;
     wlog("%s", on ? "game in front" : "game in background");
     musicBackground(!on);
     confine(on);
@@ -214,9 +222,33 @@ static void activated(bool on) {
     }
 }
 
+static bool pointerInPicture() {
+    POINT p;
+    return GetCursorPos(&p) && ScreenToClient(g_win.hwnd, &p) && PtInRect(&g_win.view, p);
+}
+static bool clickedPicture() { // true: the click only gave the mouse back
+    if (!s_released || !s_active) return false;
+    s_released = false;
+    s_waitRelease = true;
+    SetCursor(nullptr);
+    if (g_inMission && !s_inBox) { // start aiming from the middle, not from where the click was
+        POINT c = { (g_win.view.left + g_win.view.right) / 2, (g_win.view.top + g_win.view.bottom) / 2 };
+        LONG move[2];
+        ClientToScreen(g_win.hwnd, &c);
+        SetCursorPos(c.x, c.y);
+        syncMenuPointer(move, 0.5, 0.5);
+    }
+    confine(true);
+    wlog("mouse given to the game");
+    return true;
+}
+static bool isPress(UINT m) { return m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN; }
+
 static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST && m != WM_MOUSEWHEEL) {
-        POINT p = toLogical({ (short)LOWORD(l), (short)HIWORD(l) });
+        POINT p = { (short)LOWORD(l), (short)HIWORD(l) };
+        if (isPress(m) && PtInRect(&g_win.view, p) && clickedPicture()) return 0;
+        p = toLogical(p);
         l = MAKELPARAM(p.x, p.y);
     }
     switch (m) {
@@ -232,11 +264,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_ACTIVATEAPP: activated(w != 0); break;
     case WM_SETFOCUS: confine(true); break;
     case WM_SETCURSOR: // the game draws its own pointer
-        if (LOWORD(l) == HTCLIENT && s_active) {
-            POINT p;
-            GetCursorPos(&p); ScreenToClient(h, &p);
-            if (PtInRect(&g_win.view, p)) { SetCursor(nullptr); return TRUE; }
-        }
+        if (LOWORD(l) == HTCLIENT && gameHasMouse() && (cfg.displayMode != DM_WINDOWED || pointerInPicture())) { SetCursor(nullptr); return TRUE; }
         return DefWindowProcA(h, m, w, l);
     case WM_SYSKEYDOWN:
         if (w == VK_RETURN) { if (!(l & (1 << 30))) toggleWindowed(); return 0; } // bit 30: key repeat
@@ -253,6 +281,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_win.hwnd = nullptr;
         break;
     case WM_SYSCOMMAND: // no screen saver, no menu mode from a stray Alt press
+        if (s_inBox && (w & 0xFFF0) == SC_CLOSE) { PostMessageA(h, m, w, l); return 0; } // after the box, not in the middle of it
         if ((w & 0xFFF0) == SC_SCREENSAVE || (w & 0xFFF0) == SC_MONITORPOWER || (w & 0xFFF0) == SC_KEYMENU) return 0;
         break;
     }
@@ -278,6 +307,7 @@ void setLogicalMode(int w, int h) {
     addTaskbarButton();
     wlog("mode %dx%d -> client %dx%d, image at %ld,%ld-%ld,%ld", w, h, g_win.clientW, g_win.clientH,
          g_win.view.left, g_win.view.top, g_win.view.right, g_win.view.bottom);
+    if (gameHasMouse()) SetCursor(nullptr);
     confine(GetForegroundWindow() == g_win.hwnd);
 }
 
@@ -288,21 +318,40 @@ static BOOL WINAPI hkGetClientRect(HWND h, LPRECT r) {
 }
 static BOOL WINAPI hkClientToScreen(HWND h, LPPOINT p) { return h && h == g_win.hwnd ? TRUE : ClientToScreen(h, p); }
 static BOOL WINAPI hkScreenToClient(HWND h, LPPOINT p) { return h && h == g_win.hwnd ? TRUE : ScreenToClient(h, p); }
+// The game hides the Windows pointer for good when it sets its display mode. In a window that also hides it on
+// the title bar and edges. WM_SETCURSOR decides instead, so only keep the count the game expects.
+static int WINAPI hkShowCursor(BOOL show) {
+    static int count;
+    return show ? ++count : --count;
+}
 static BOOL WINAPI hkGetCursorPos(LPPOINT p) {
+    static POINT last; // where the game last had the pointer, so that the title bar does not steer the mech
     if (!GetCursorPos(p)) return FALSE;
-    if (g_win.hwnd) { ScreenToClient(g_win.hwnd, p); *p = toLogical(*p); }
+    if (!g_win.hwnd) return TRUE;
+    if (s_released) { *p = last; return TRUE; }
+    ScreenToClient(g_win.hwnd, p);
+    *p = toLogical(*p);
+    if (GetForegroundWindow() == g_win.hwnd) last = *p;
     return TRUE;
 }
 static BOOL WINAPI hkSetCursorPos(int x, int y) {
     if (!g_win.hwnd) return SetCursorPos(x, y);
     if (GetForegroundWindow() != g_win.hwnd) return TRUE; // leave the desktop pointer alone
+    if (s_released) return TRUE;
     POINT p = toClient({ x, y });
     ClientToScreen(g_win.hwnd, &p);
     return SetCursorPos(p.x, p.y);
 }
 static ULONGLONG s_lastPeek; // when the game last looked at its messages
+static int s_flips;          // pictures shown since then
 static BOOL WINAPI hkPeekMessageA(LPMSG m, HWND h, UINT a, UINT b, UINT f) {
     s_lastPeek = GetTickCount64();
+    s_flips = 0;
+    if (s_inBox) { // it was closed
+        s_inBox = false;
+        if (cfg.displayMode == DM_WINDOWED && g_inMission && !pointerInPicture()) s_released = true;
+        confine(s_active);
+    }
     presentIfPending();
     return PeekMessageA(m, h, a, b, f);
 }
@@ -310,9 +359,22 @@ static BOOL WINAPI hkPeekMessageA(LPMSG m, HWND h, UINT a, UINT b, UINT f) {
 // The games' message boxes ("Do you want to reassign it?") draw and read the mouse but never look at the
 // window's messages. After five seconds Windows calls that "Not Responding" and covers the game with a
 // lifeless copy that takes every click. Looking at the queue is enough to prevent it; nothing is removed.
+//
+// In a window, that also left the title bar and edges dead until the box was closed. So handle the mouse
+// messages of the frame here. The boxes themselves read the mouse through DirectInput.
+static void boxMessages() {
+    if (!s_inBox) { s_inBox = true; confine(s_active); }
+    MSG m;
+    while (g_win.hwnd && PeekMessageA(&m, g_win.hwnd, WM_NCMOUSEMOVE, WM_NCXBUTTONDBLCLK, PM_REMOVE)) DispatchMessageA(&m);
+    while (g_win.hwnd && PeekMessageA(&m, g_win.hwnd, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE)) { // also updates the pointer's shape
+        POINT p = { (short)LOWORD(m.lParam), (short)HIWORD(m.lParam) };
+        if (isPress(m.message) && PtInRect(&g_win.view, p)) clickedPicture();
+    }
+}
 void stayResponsive() {
-    if (!g_win.hwnd || GetTickCount64() - s_lastPeek < 1000) return;
-    if (GetWindowThreadProcessId(g_win.hwnd, nullptr) != GetCurrentThreadId()) return;
+    if (!g_win.hwnd || GetWindowThreadProcessId(g_win.hwnd, nullptr) != GetCurrentThreadId()) return;
+    if (cfg.displayMode == DM_WINDOWED && ++s_flips > 3) boxMessages();
+    if (GetTickCount64() - s_lastPeek < 1000) return;
     MSG m;
     PeekMessageA(&m, nullptr, 0, 0, PM_NOREMOVE);
 }
@@ -379,7 +441,12 @@ static bool reacquire(void* self, HRESULT hr) {
 // In a window the menus do not hold the mouse, so the game's pointer has to stay with the real one.
 // Otherwise the real one drifts out of the window unseen and the next click lands in another program.
 static void followPointer(DIMOUSESTATE* m) {
-    if (cfg.displayMode != DM_WINDOWED || g_inMission || !g_win.hwnd) return;
+    if (s_released) { memset(m, 0, sizeof *m); return; }
+    if (s_waitRelease) {
+        s_waitRelease = false;
+        for (BYTE& b : m->rgbButtons) { if (b & 0x80) s_waitRelease = true; b = 0; }
+    }
+    if (cfg.displayMode != DM_WINDOWED || (g_inMission && !s_inBox) || !g_win.hwnd) return;
     const RECT& v = g_win.view;
     POINT p;
     if (v.right <= v.left || v.bottom <= v.top || !GetCursorPos(&p)) return;
@@ -503,6 +570,7 @@ void installHooks() {
     n += patchImport(exe, "ScreenToClient", (void*)hkScreenToClient);
     n += patchImport(exe, "GetCursorPos", (void*)hkGetCursorPos);
     n += patchImport(exe, "SetCursorPos", (void*)hkSetCursorPos);
+    n += patchImport(exe, "ShowCursor", (void*)hkShowCursor);
     n += patchImport(exe, "PeekMessageA", (void*)hkPeekMessageA);
     n += patchImport(exe, "SystemParametersInfoA", (void*)hkSystemParametersInfoA);
     n += patchImport(exe, "CreateFontIndirectA", (void*)hkCreateFontIndirectA);

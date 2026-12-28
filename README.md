@@ -116,7 +116,7 @@ The launcher changes the most useful settings. For the rest, edit `mw3wrap.ini` 
 | `Stretch` | `0` | `1` = stretch the 4:3 menus to fill the screen |
 | `Mipmaps` | `1` | Smoother distant textures |
 | `Anisotropy` | `8` | Sharper textures at an angle. `1` = off |
-| `ConfineMouse` | `1` | Keeps the mouse inside the game |
+| `ConfineMouse` | `1` | Keeps the mouse inside the game. In a window, only during missions |
 | `Music` | `1` | Plays the CD music from the `music` folder, if there is one. `0` = only from a real disc |
 | `Log` | `1` | Writes `mw3wrap.log` |
 | `DebugShotSeconds` | `0` | Saves a picture every N seconds, for bug reports. `0` = off |
@@ -130,6 +130,8 @@ Press **Alt+Enter** at any time to switch to a window and back.
 - **`fullscreen`** is similar, but always minimises and lets the graphics driver take over the display. With
   Windows HDR on, the colours can differ from the other modes and the screen can flash black when you switch.
 - **`windowed`** is a normal window you can resize. Its position is saved in `mw3wrap.ini` as `WindowRect`.
+  After switching to another program, click in the picture to give the mouse back to the game; that click does
+  nothing else. During a mission, press Alt+Tab to get the mouse out of the picture.
 
 ## Troubleshooting
 
@@ -220,6 +222,10 @@ report it with the mission and `mw3wrap.log`.
 - **Launcher:** the wrapper takes over the program's first instruction in memory, shows the launcher, and then lets the
   game start normally.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
+- **Mouse in a window:** window mode is an addition of the wrapper, so this is about the wrapper and changes nothing in how the
+  games play. The games were made to fill the screen: they hide the Windows pointer for good, and their message boxes never
+  read window messages. The wrapper therefore shows and hides the pointer itself, and handles moving and resizing the
+  window while such a box is open.
 - **Alt+Tab:** Windows applies a compatibility fix to `Mech3.exe` that swallows Alt+Tab and the Windows key. The
   wrapper refuses that one keyboard hook.
 - **DirectX 7 check:** Pirate's Moon only starts if DirectX 7 is present, but draws with the same older interfaces
