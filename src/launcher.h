@@ -13,6 +13,7 @@ typedef std::function<bool(int percent)> Progress; // returns false to cancel
 MediaState mediaState(const std::wstring& game); // "game": its folder, with trailing backslash
 bool hasMusic(const std::wstring& path);
 bool hasVideos(const std::wstring& path);
+wchar_t findGameCd(bool pirates); // drive letter, 0 = none
 void findMedia(const std::wstring& game, std::wstring* music, std::wstring* video); // null = not wanted
 bool importMedia(bool music, std::wstring from, const std::wstring& game, const Progress& p, std::wstring* message);
 

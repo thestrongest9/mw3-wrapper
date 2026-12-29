@@ -18,7 +18,8 @@ file, `ddraw.dll`, that sits next to the game, recognises which of the two it is
 - shows missions in widescreen, with the instruments at the real screen edges (menus are 4:3 pictures and stay 4:3)
 - runs borderless, fullscreen or in a window, and makes Alt+Tab work
 - plays the CD music from files, so you do not need the disc in the drive
-- opens a launcher with display options, which also finds and adds missing music and videos
+- opens a launcher with display options, which also finds and adds missing music and videos, and shows whether the game
+  is patched and has its CD
 
 No game files, music or videos are included. You need your own copy of each game.
 
@@ -66,6 +67,9 @@ The launcher opens when you start the game. It is part of `ddraw.dll`, so there 
 
 - **Display:** borderless fullscreen, fullscreen or a window, the window's size, the shape of the mission picture and
   the 3D detail. By default everything matches your screen.
+- **Game:** shows whether MechWarrior 3 has the 1.2 patch, and whether the game's CD is in a drive. A mounted disc image
+  counts as a CD, and the line updates when you insert or mount one. If your copy starts without the CD, it says so.
+  These lines only inform you: you can always press **Play**.
 - **Music and Videos:** shows whether the game has its music and, for MechWarrior 3, its videos. If something is
   missing, the launcher looks for it in the game folder, and for videos also in your CD drives. You can also choose a
   file or folder yourself. **Add** copies the files into the game folder.
@@ -222,6 +226,9 @@ report it with the mission and `mw3wrap.log`.
   pilots decide is not touched.
 - **Launcher:** the wrapper takes over the program's first instruction in memory, shows the launcher, and then lets the
   game start normally.
+- **Patch and CD lines in the launcher:** the version is read from the details of `Mech3.exe`. For the CD, the launcher looks
+  for the same file as the game does: `video\c1.avi` for MechWarrior 3, `data.tag` for Pirate's Moon. The wrapper does
+  not change the games' own CD checks.
 - **Input:** DirectInput still works on Windows 11. The wrapper reconnects devices after the game loses focus.
 - **Mouse in a window:** window mode is an addition of the wrapper, so this is about the wrapper and changes nothing in how the
   games play. The games were made to fill the screen: they hide the Windows pointer for good, and their message boxes never
@@ -248,11 +255,11 @@ report it with the mission and `mw3wrap.log`.
 | `src/ddraw.cpp` | DirectDraw and Direct3D objects the game talks to |
 | `src/gl.cpp` | OpenGL renderer |
 | `src/hooks.cpp` | Startup, settings, clock, frame cap, window, mouse, input, fonts |
-| `src/game.cpp` | Recognises the game; widescreen missions: video modes, field of view, instrument positions; slopes; pace of volleys, turrets and computer pilots; video volume |
+| `src/game.cpp` | Recognises the game, and whether it asks for its CD; widescreen missions: video modes, field of view, instrument positions; slopes; pace of volleys, turrets and computer pilots; video volume |
 | `src/music.cpp` | Plays the CD music from files |
 | `src/launcher.cpp`, `src/launcher.h` | The launcher window |
 | `src/launcher.ico`, `src/launcher.rc` | The launcher's icon, built into the DLL |
-| `src/import.cpp` | Finds music and videos and copies them from folders and disc images |
+| `src/import.cpp` | Finds the game's CD, and finds music and videos and copies them from folders and disc images |
 | `src/ddraw.def` | Names the DLL exports |
 | `test/smoke.cpp` | Pixel test for the DLL (written, but not run successfully yet) |
 | `logo.png` | The logo. Original work, made without any game files |

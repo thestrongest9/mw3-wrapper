@@ -70,6 +70,7 @@ bool patchImport(HMODULE mod, const char* name, void* fn);
 void findGame();
 const wchar_t* gameName(); // null = unknown version
 bool gameHasMovies();
+bool gameAsksForCd();       // false = its check for the CD is known to be off
 void patchGame();
 void syncMenuPointer(LONG* move, double fx, double fy);
 extern bool g_inMission;

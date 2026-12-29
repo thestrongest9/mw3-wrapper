@@ -244,6 +244,26 @@ static void scan(const Str& folder, int depth, Str* music, Str* video) {
         if (!own) scan(folder + x.name + L"\\", depth - 1, music, video);
     }
 }
+// Looks for the files the games themselves look for on their CDs. Mounted disc images count as drives too.
+wchar_t findGameCd(bool pirates) {
+    wchar_t found = 0;
+    UINT old = SetErrorMode(SEM_FAILCRITICALERRORS); // no "insert a disc" message
+    DWORD drives = GetLogicalDrives();
+    for (int i = 0; i < 26 && !found; i++) if (drives >> i & 1) {
+        Str root = Str(1, wchar_t(L'A' + i)) + L":\\";
+        if (GetDriveTypeW(root.c_str()) != DRIVE_CDROM) continue;
+        if (!pirates) { if (exists(root + L"video\\c1.avi")) found = root[0]; continue; }
+        HANDLE h = CreateFileW((root + L"data.tag").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        char text[1024] = "";
+        DWORD n = 0;
+        ReadFile(h, text, sizeof text - 1, &n, nullptr);
+        CloseHandle(h);
+        if (strstr(text, "Pirate's Moon")) found = root[0];
+    }
+    SetErrorMode(old);
+    return found;
+}
 void findMedia(const Str& game, Str* music, Str* video) {
     scan(game, SCAN_DEPTH, music, video);
     if (!video || !video->empty()) return;

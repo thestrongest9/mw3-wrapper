@@ -428,6 +428,13 @@ void findGame() {
 }
 const wchar_t* gameName() { return !g ? nullptr : g == &kGames[0] ? L"MechWarrior 3" : L"MechWarrior 3: Pirate's Moon"; }
 bool gameHasMovies() { return g && g->movieVolume; }
+// Both games look for a file on their CD when they start. Has that been taken out of this copy? Only looks.
+bool gameAsksForCd() {
+    if (!g) return true; // unknown version, so assume the original behaviour
+    if (g == &kGames[0]) // where the search ends: a jump that is always taken means "found"
+        return callsTo(0x482F9C, 0x575D40) && *(BYTE*)0x482FA3 == 0x75 && *(BYTE*)0x575DE2 != 0xEB;
+    return callsTo(0x4854F6, 0x5967C0) && *(BYTE*)0x485503 == 0x75;
+}
 void patchGame() {
     if (!g) { wlog("unknown game version: widescreen is off"); return; }
     bool c = g->stack;

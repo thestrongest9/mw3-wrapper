@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <atomic>
 #include <commctrl.h>
+#include <dbt.h>
 #include <math.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <stdio.h>
 
 enum { ID_MODE = 100, ID_SIZE, ID_SHAPE, ID_DETAIL, ID_STRETCH, ID_SHOW, ID_PLAY = IDOK, ID_QUIT = IDCANCEL,
+       ID_PATCH = 150, ID_CD,
        ID_MEDIA = 200 /* +10 for videos */, M_STATUS = 0, M_PATH, M_FILE, M_FOLDER, M_ADD };
 enum { WM_PROGRESS = WM_APP, WM_FINISHED };
 static const COLORREF GOOD = RGB(16, 124, 16), BAD = RGB(176, 72, 0), GREY = RGB(96, 96, 96);
@@ -18,9 +20,9 @@ static HWND s_wnd, s_bar;
 static HFONT s_font, s_big;
 static HICON s_logo;
 static int s_dpi = 96;
-static bool s_play, s_done, s_movies, s_closing;
+static bool s_play, s_done, s_movies, s_closing, s_pirates;
 static std::wstring s_game;
-static COLORREF s_color[2];
+static COLORREF s_color[2], s_checkColor[2]; // music, videos; patch, CD
 static HANDLE s_worker;
 static std::atomic<bool> s_cancel;
 static std::vector<SIZE> s_sizes; // what the size list holds; 0x0 = automatic
@@ -112,6 +114,45 @@ static void saveSettings() {
     setNumber(L"Stretch", cfg.stretch);
     cfg.launcher = IsDlgButtonChecked(s_wnd, ID_SHOW) == BST_CHECKED;
     setNumber(L"Launcher", cfg.launcher);
+}
+
+// ---- the game: is it patched, and will it find its CD? These only inform. ----
+static void setCheck(int id, bool good, const std::wstring& text) {
+    s_checkColor[id - ID_PATCH] = good ? GOOD : BAD;
+    SetWindowTextW(item(id), ((good ? L"\x2714  " : L"\x26A0  ") + text).c_str());
+    InvalidateRect(item(id), nullptr, TRUE);
+}
+static bool gameVersion(int* major, int* minor, bool* pirates) { // from the details of Mech3.exe
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    DWORD none, n = GetFileVersionInfoSizeW(exe, &none);
+    std::vector<BYTE> b(n);
+    VS_FIXEDFILEINFO* f = nullptr;
+    UINT len = 0;
+    if (!n || !GetFileVersionInfoW(exe, 0, n, b.data())) return false;
+    WORD* lang = nullptr;
+    if (VerQueryValueW(b.data(), L"\\VarFileInfo\\Translation", (void**)&lang, &len) && len >= 4) {
+        wchar_t key[64], *name = nullptr;
+        swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\FileDescription", lang[0], lang[1]);
+        if (VerQueryValueW(b.data(), key, (void**)&name, &len) && len) *pirates = wcsstr(name, L"Pirate") != nullptr;
+    }
+    if (!VerQueryValueW(b.data(), L"\\", (void**)&f, &len) || len < sizeof *f) return false;
+    *major = HIWORD(f->dwFileVersionMS); *minor = LOWORD(f->dwFileVersionMS);
+    return true;
+}
+static void refreshCd() {
+    wchar_t drive = findGameCd(s_pirates);
+    if (drive) setCheck(ID_CD, true, std::wstring(L"Game CD found in drive ") + drive + L":");
+    else if (!gameAsksForCd()) setCheck(ID_CD, true, L"Game CD not needed.");
+    else setCheck(ID_CD, false, L"No game CD. Insert or mount it.");
+}
+static void refreshPatch(bool known, int major, int minor) {
+    if (!known) setCheck(ID_PATCH, false, L"Unknown version. Needs patch 1.2.");
+    else {
+        std::wstring v = L"Version " + std::to_wstring(major) + L"." + std::to_wstring(minor);
+        bool good = major == 1 && minor == 2;
+        setCheck(ID_PATCH, good, good ? L"Patch 1.2 installed." : v + L". Install patch 1.2.");
+    }
 }
 
 // ---- music and videos ----
@@ -249,6 +290,12 @@ static int build() { // returns the height
     CheckDlgButton(s_wnd, ID_STRETCH, cfg.stretch ? BST_CHECKED : BST_UNCHECKED);
     y += 48;
 
+    add(L"BUTTON", L"Game", BS_GROUPBOX, X, y, W, 52);
+    int half = (W - 28) / 2, cdX = X + 14;
+    if (!s_pirates) { add(L"STATIC", L"", SS_NOPREFIX, X + 14, y + 24, half, 20, ID_PATCH); cdX += half; }
+    add(L"STATIC", L"", SS_NOPREFIX, cdX, y + 24, half, 20, ID_CD);
+    y += 64;
+
     for (int i = 0; i < (s_movies ? 2 : 1); i++) {
         int id = ID_MEDIA + i * 10;
         add(L"BUTTON", i ? L"Videos" : L"Music", BS_GROUPBOX, X, y, W, 88);
@@ -279,7 +326,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CTLCOLORSTATIC: {
         int id = GetDlgCtrlID((HWND)l);
         SetBkColor((HDC)w, GetSysColor(COLOR_WINDOW));
-        SetTextColor((HDC)w, id == ID_MEDIA ? s_color[0] : id == ID_MEDIA + 10 ? s_color[1] : GetSysColor(COLOR_WINDOWTEXT));
+        SetTextColor((HDC)w, id == ID_PATCH || id == ID_CD ? s_checkColor[id - ID_PATCH] : id == ID_MEDIA ? s_color[0] : id == ID_MEDIA + 10 ? s_color[1] : GetSysColor(COLOR_WINDOWTEXT));
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
     }
     case WM_COMMAND: {
@@ -301,6 +348,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_PROGRESS: SendMessageW(s_bar, PBM_SETPOS, w, 0); return 0;
     case WM_FINISHED: finished((Job*)l); return 0;
+    case WM_DEVICECHANGE: // a disc was inserted, mounted or taken out
+        if ((w == DBT_DEVICEARRIVAL || w == DBT_DEVICEREMOVECOMPLETE) && l && ((DEV_BROADCAST_HDR*)l)->dbch_devicetype == DBT_DEVTYP_VOLUME) refreshCd();
+        return TRUE;
     case WM_CLOSE: close(); return 0;
     case WM_DESTROY: s_done = true; return 0; // no PostQuitMessage: the game has yet to use this thread's messages
     }
@@ -323,7 +373,10 @@ bool showLauncher() {
     GetModuleFileNameW(g_self, dir, MAX_PATH);
     if (wchar_t* p = wcsrchr(dir, L'\\')) p[1] = 0;
     s_game = dir;
-    s_movies = !gameName() || gameHasMovies();
+    int major = 0, minor = 0;
+    bool known = gameVersion(&major, &minor, &s_pirates);
+    if (gameName()) s_pirates = !gameHasMovies();
+    s_movies = !s_pirates;
     HDC dc = GetDC(nullptr);
     s_dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(nullptr, dc);
@@ -343,6 +396,8 @@ bool showLauncher() {
     if (s_wnd) {
         int height = build();
         fillSizes();
+        if (!s_pirates) refreshPatch(known, major, minor);
+        refreshCd();
         refreshMedia();
         RECT r = { 0, 0, S(600), S(height) };
         AdjustWindowRect(&r, style, FALSE);
